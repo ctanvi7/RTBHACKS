@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.mjs",
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "lint": "tsc --noEmit --noUnusedLocals --noUnusedParameters"
   },
   "repository": {
     "type": "git",

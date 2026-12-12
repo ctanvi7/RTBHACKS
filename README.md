@@ -23,7 +23,7 @@ python -m pip install -r requirements.txt
 python -m uvicorn backend.local:app --host 127.0.0.1 --port 8000
 ```
 
-On Windows use .venv\\Scripts\\activate in Command Prompt. Open http://127.0.0.1:8000, choose Explore demo to open the example brief, then switch Execution mode to Local tools before reviewing the plan. Six local Fetch.ai uAgents execute deterministic campus planning tools. Review the proposed plan before approving. Use Replay to download the audit and Deliverables for verified files.
+On Windows use .venv\Scripts\activate in Command Prompt. Open http://127.0.0.1:8000, choose Explore demo to open the example brief, then switch Execution mode to Local tools before reviewing the plan. Six local Fetch.ai uAgents execute deterministic campus planning tools. Review the proposed plan before approving. Use Replay to download the audit and Deliverables for verified files.
 
 For optional OpenAI planning, role guidance and review, set OPENAI_API_KEY and OPENAI_MODEL on the server before starting it. Select the OpenAI option explicitly. Planning and execution can incur charges. TINY_AGENT_SEED optionally maintains stable local identities. Keep all secrets outside the frontend and git.
 
@@ -34,3 +34,5 @@ See [architecture](ARCHITECTURE.md), [verification](IMPLEMENTATION_STATUS.md) an
 ## Office workstations
 
 Use the Founder room to resolve decisions, Brain to approve reusable guidance, Team to inspect hiring gaps, Court to inspect review attempts, Vault to compare and revise deliveries, and Plan to replay recorded work. On a new mission, select the campaign colour checkpoint to let finance, research and scheduling finish while design waits. In Vault, change budget or attendance and preview the affected files before approving. Past releases remain downloadable. Company knowledge and file-level reviews use the local server.
+
+[Four-minute fundraiser walkthrough](DEMO.md)

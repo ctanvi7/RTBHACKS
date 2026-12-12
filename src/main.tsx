@@ -254,7 +254,9 @@ function App() {
             ? (m.active ?? [])
             : demoReady(m)
           : [],
-    xp = d.jobs.filter((j) => j.state === "Delivered").length * 100;
+    xp =
+      d.jobs.filter((j) => j.state === "Delivered" || !!j.versions?.length)
+        .length * 100;
   const locked = d.jobs.some((j) => ["Running", "Paused"].includes(j.state));
   useEffect(() => {
     fetch("/api/v1/status")
@@ -1274,16 +1276,6 @@ function App() {
                       {m.state === "Blocked" && (
                         <>
                           <p>{m.log.at(-1)?.info}</p>
-                          {m.live && (
-                            <button
-                              onClick={() => {
-                                open("Office");
-                                run(m.key);
-                              }}
-                            >
-                              Reconnect to server
-                            </button>
-                          )}
                           <button
                             onClick={() => {
                               edit({

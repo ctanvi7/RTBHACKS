@@ -96,7 +96,7 @@ export function build(festive: boolean, quality: number) {
     put("light", glow, x, y, z, r);
     lights.push(new T.Vector3(x, y, z));
   }
-  function shadow(x: number, z: number, w: number, d: number, c = "#633d31") {
+  function shadow(x: number, z: number, w: number, d: number) {
     spots.push([x, z, w, d]);
   }
   // Snow bank and stone plinth
