@@ -1,4 +1,5 @@
 import { costs, steps, type Mission } from "./mission.ts";
+import { serverFile } from "./server.ts";
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 export function website(m: Mission) {
@@ -15,6 +16,10 @@ export function save(name: string, data: Blob | string | Uint8Array) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000);
 }
 export async function deliver(m: Mission, file: string) {
+  if (m.live) {
+    save(file, await serverFile(m.key, file));
+    return;
+  }
   const results: Record<string, Uint8Array> = {};
   const add = (name: string, s: string) =>
     (results[name] = new TextEncoder().encode(s));

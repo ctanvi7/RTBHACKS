@@ -43,6 +43,7 @@ import {
   type Mission,
   type Brief,
 } from "./mission";
+import { checked, serverFile, subscribe, projectUrl } from "./server";
 import { deliver, website } from "./files";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
@@ -97,34 +98,38 @@ function change(key: string, fn: (m: Mission) => Mission) {
 const current = (key: string) =>
   useData.getState().jobs.find((j) => j.key === key)!;
 const activeRuns = new Set<string>();
+const streams = new Map<string, AbortController>();
+function receive(key: string, next: Partial<Mission>) {
+  change(key, (j) =>
+    next.log && next.log.length < j.log.length
+      ? j
+      : { ...j, ...next, offline: false },
+  );
+}
 async function run(key: string) {
+  if (current(key).live) {
+    streams.get(key)?.abort();
+    const controller = new AbortController();
+    streams.set(key, controller);
+    try {
+      await subscribe(
+        key,
+        (next) => {
+          if (!controller.signal.aborted) receive(key, next);
+        },
+        controller.signal,
+      );
+    } catch {
+      if (!controller.signal.aborted)
+        change(key, (j) => ({ ...j, offline: true, active: [] }));
+    } finally {
+      if (streams.get(key) === controller) streams.delete(key);
+    }
+    return;
+  }
   if (activeRuns.has(key)) return;
   activeRuns.add(key);
   try {
-    if (current(key).live) {
-      const response = await fetch("/api/v1/projects/" + key + "/stream");
-      if (
-        !response.ok ||
-        !response.headers.get("content-type")?.includes("text/event-stream")
-      )
-        throw Error("Server unavailable. Check the API and resume.");
-      let buf = "";
-      for await (const bytes of response.body!.pipeThrough(
-        new TextDecoderStream(),
-      ) as any) {
-        buf += bytes;
-        let parts = buf.split("\n\n");
-        buf = parts.pop()!;
-        for (let part of parts)
-          if (part.startsWith("data:")) {
-            const { log, state } = JSON.parse(part.slice(5));
-            change(key, (j) => ({ ...j, log, state }));
-          }
-      }
-      if (current(key).state === "Running")
-        throw Error("Connection lost. Resume to reconnect.");
-      return;
-    }
     while (current(key).state === "Running") {
       const m = current(key);
       if (!m) return;
@@ -156,6 +161,37 @@ async function run(key: string) {
     activeRuns.delete(key);
   }
 }
+function Preview({ mission: m }: { mission: Mission }) {
+  const [page, set] = useState(""),
+    [failure, failed] = useState(false);
+  useEffect(() => {
+    let mounted = true;
+    if (m.live)
+      serverFile(m.key, "index.html")
+        .then((b) => b.text())
+        .then((html) => {
+          if (mounted) set(html);
+        })
+        .catch(() => {
+          if (mounted) failed(true);
+        });
+    return () => {
+      mounted = false;
+    };
+  }, [m.key, m.live]);
+  return failure ? (
+    <p role="alert">Unable to verify the registration preview.</p>
+  ) : m.live && !page ? (
+    <p>Verifying page…</p>
+  ) : (
+    <iframe
+      title="Registration preview"
+      sandbox="allow-scripts"
+      referrerPolicy="no-referrer"
+      srcDoc={m.live ? page : website(m)}
+    />
+  );
+}
 function App() {
   const d = useData(),
     nav = useNavigate(),
@@ -169,23 +205,52 @@ function App() {
     [pause, freeze] = useState(false),
     [draft, edit] = useState<Brief>(blank),
     [api, available] = useState(false),
-    [live, mode] = useState(false),
+    [execution, mode] = useState("demo"),
+    [server, setServer] = useState(false),
+    [memory, setMemory] = useState({ version: 0, notes: "" }),
     [error, warn] = useState(""),
     [cursor, seek] = useState(0),
     [reset, restart] = useState(0);
+  const live = execution !== "demo";
   const m = d.jobs[0] as Mission | undefined,
     missing = [0, 1, 2, 3, 4, 5].filter((i) => !d.team.includes(i)),
-    done = m?.log.filter((e) => e.id >= 0).map((e) => e.id) || [],
-    active = m?.state === "Running" ? ready(done) : [],
+    done = m?.live
+      ? (m.done ?? [])
+      : m?.log.filter((e) => e.id >= 0).map((e) => e.id) || [],
+    active =
+      m?.state === "Running" ? (m.live ? (m.active ?? []) : ready(done)) : [],
     xp = d.jobs.filter((j) => j.state === "Delivered").length * 100;
   const locked = d.jobs.some((j) => ["Running", "Paused"].includes(j.state));
   useEffect(() => {
     fetch("/api/v1/status")
+      .then(checked)
       .then((r) => r.json())
-      .then((r) => available(r.enabled))
+      .then(async (info) => {
+        available(info.enabled);
+        if (!info.tools) return;
+        setServer(true);
+        const brain = await (
+          await checked(await fetch("/api/v1/brain"))
+        ).json();
+        setMemory(brain);
+        if (!useData.getState().notes && brain.notes)
+          update({ notes: brain.notes });
+      })
       .catch(() => {});
-    d.jobs.filter((j) => j.state === "Running").forEach((j) => run(j.key));
+    d.jobs
+      .filter((j) => j.live || j.state === "Running")
+      .forEach((j) => run(j.key));
   }, []);
+  async function saveBrain() {
+    const response = await checked(
+      await fetch("/api/v1/brain", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ notes: d.notes, version: memory.version }),
+      }),
+    );
+    setMemory(await response.json());
+  }
   function open(s: string) {
     warn("");
     show(s === "Office" ? "" : s);
@@ -226,22 +291,33 @@ function App() {
       notes: d.notes,
       key: crypto.randomUUID(),
       state: "Approval",
-      log: [entry(-1, "Event workflow prepared for founder approval")],
+      log: live
+        ? []
+        : [entry(-1, "Demo workflow prepared for founder approval")],
       live,
     };
     if (live) {
       try {
+        if (!server) throw Error("Server unavailable");
+        if (memory.version && memory.notes.trim() !== d.notes.trim())
+          throw Error(
+            "Company notes differ. Review and save Company Brain first.",
+          );
+        if (!memory.version && d.notes.trim()) await saveBrain();
         const res = await fetch("/api/v1/projects", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...draft, notes: d.notes }),
+          body: JSON.stringify({
+            ...draft,
+            notes: d.notes,
+            team: d.team,
+            mode: execution,
+          }),
         });
-        if (!res.ok) throw Error();
+        await checked(res);
         job = { ...job, ...(await res.json()) };
-      } catch {
-        return warn(
-          "Could not create a live plan. Check server settings or use demo mode.",
-        );
+      } catch (e) {
+        return warn(String(e));
       }
     }
     update((s) => ({ jobs: [job, ...s.jobs] }));
@@ -254,14 +330,20 @@ function App() {
         let r = await fetch("/api/v1/projects/" + m.key, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ state }),
+          body: JSON.stringify({ state, plan_hash: m.plan_hash, team: d.team }),
         });
-        if (!r.ok) throw Error();
-      } catch {
-        return warn(
-          "Server rejected the change. Check the connection and project status.",
-        );
+        await checked(r);
+        streams.get(m.key)?.abort();
+        receive(m.key, await r.json());
+        if (state === "Running") {
+          open("Office");
+          run(m.key);
+        } else open("Plan");
+      } catch (e) {
+        warn(String(e));
+        run(m.key);
       }
+      return;
     }
     change(m.key, (j) => ({
       ...j,
@@ -305,9 +387,20 @@ function App() {
           <article key={i}>
             <small>
               {new Date(e.time).toLocaleTimeString()} ·{" "}
-              {d.names[e.id] || "Mission"}
+              {e.actor || d.names[e.id] || "Mission"}{" "}
+              {e.seq ? " · #" + e.seq : ""}
             </small>
             <p>{e.info}</p>
+            {e.sender && (
+              <details>
+                <summary>Message identities</summary>
+                <p>
+                  {e.sender} → {e.recipient}
+                </p>
+                <p>{e.message_id}</p>
+              </details>
+            )}
+            {e.sha && <p>SHA256 · {e.sha}</p>}
           </article>
         ))}
     </>
@@ -473,9 +566,20 @@ function App() {
                   <ChevronDown size={17} />
                 </button>
                 <small>
-                  {m?.live ? "LIVE · SERVER" : "GUEST DEMO · LOCAL"}
+                  {m?.live
+                    ? m.mode === "openai"
+                      ? "OPENAI · SERVER"
+                      : m.mode === "tools"
+                        ? "LOCAL TOOLS"
+                        : "LEGACY SERVER"
+                    : "GUEST DEMO · LOCAL"}
                 </small>
                 <h3>{m?.title || d.company}</h3>
+                {m?.offline && (
+                  <button onClick={() => run(m.key)}>
+                    Offline · reconnect
+                  </button>
+                )}
                 <div hidden={compact}>
                   <p>
                     {d.team.length} employees · {xp} XP
@@ -643,19 +747,30 @@ function App() {
                   plan();
                 }}
               >
-                <small>
-                  EVENT PLANNING · {live ? "SERVER AI" : "DETERMINISTIC DEMO"}
-                </small>
+                <label>
+                  Execution mode
+                  <select
+                    value={execution}
+                    onChange={(e) => mode(e.target.value)}
+                  >
+                    <option value="demo">Demo · simulated tasks</option>
+                    {server && (
+                      <option value="tools">
+                        Local tools · Fetch.ai agents, no LLM
+                      </option>
+                    )}
+                    {api && (
+                      <option value="openai">OpenAI · Fetch.ai agents</option>
+                    )}
+                  </select>
+                </label>
                 <p>
-                  {api
-                    ? "AI uses your configured server."
-                    : "Live AI requires a configured server. Demo uses event templates and illustrative costs."}
+                  {execution === "demo"
+                    ? "Visual demo only. Uses timed fixtures and estimated costs."
+                    : execution === "tools"
+                      ? "Campus fundraiser tools use a curated catalogue and estimated costs. No live web search or language model."
+                      : "Planning and approved execution send your brief and company notes to OpenAI. Charges may apply."}
                 </p>
-                {api && (
-                  <button type="button" onClick={() => mode(!live)}>
-                    Switch to {live ? "demo" : "server AI"}
-                  </button>
-                )}
                 <label>
                   Event name
                   <input
@@ -801,6 +916,24 @@ function App() {
                   />
                 </label>
                 <p>Saved on this device. New missions take a snapshot.</p>
+                {server && (
+                  <>
+                    <button
+                      onClick={() => saveBrain().catch((e) => warn(String(e)))}
+                    >
+                      Save to server · version {memory.version}
+                    </button>
+                    {memory.notes !== d.notes && memory.version > 0 && (
+                      <details>
+                        <summary>Review saved notes</summary>
+                        <p>{memory.notes}</p>
+                        <button onClick={() => update({ notes: memory.notes })}>
+                          Use saved version
+                        </button>
+                      </details>
+                    )}
+                  </>
+                )}
                 {d.jobs.map((j) => (
                   <article key={j.key}>
                     {j.title}
@@ -845,7 +978,9 @@ function App() {
                 <p>
                   {api
                     ? "Live server available"
-                    : "Demo only · AI server unavailable"}
+                    : server
+                      ? "Local tools available · OpenAI unavailable"
+                      : "Demo only · server unavailable"}
                 </p>
               </>
             )}
@@ -881,7 +1016,12 @@ function App() {
                   {page === "Plan" && (
                     <>
                       <p>{m.goal}</p>
-                      {m.live && <p>{m.log[0]?.info}</p>}
+                      {m.live && <p>{m.plan?.summary}</p>}
+                      {m.offline && (
+                        <button onClick={() => run(m.key)}>
+                          Offline · reconnect
+                        </button>
+                      )}
                       {[0, 1, 3, 4, 2, 5].map((i) => (
                         <article key={i}>
                           <b>
@@ -889,12 +1029,17 @@ function App() {
                             {d.names[i]} · {steps[i]}
                           </b>
                           <p>
-                            {deps[i].length
+                            {(m.plan?.tasks[i].needs ?? deps[i]).length
                               ? "Needs " +
-                                deps[i].map((x) => d.names[x]).join(", ")
+                                (m.plan?.tasks[i].needs ?? deps[i])
+                                  .map((x) => d.names[x])
+                                  .join(", ")
                               : "Starts after approval"}
                           </p>
-                          {m.log.find((e) => e.id === i)?.info}
+                          {m.live && <p>{m.plan?.tasks[i].objective}</p>}
+                          {m.live
+                            ? m.results?.[i]
+                            : m.log.find((e) => e.id === i)?.info}
                         </article>
                       ))}
                       {missing.length > 0 && m.state === "Approval" && (
@@ -963,7 +1108,9 @@ function App() {
                   )}
                   {page === "Quality Court" && (
                     <p>
-                      {m.log.find((e) => e.id === 5)?.info ||
+                      {(m.live
+                        ? m.review
+                        : m.log.find((e) => e.id === 5)?.info) ||
                         (m.state === "Blocked"
                           ? m.log.at(-1)?.info
                           : "Review pending")}
@@ -982,19 +1129,30 @@ function App() {
                       <button onClick={() => seek((cursor + 1) % m.log.length)}>
                         Next event · {cursor + 1}/{m.log.length}
                       </button>
+                      {m.live && (
+                        <a
+                          href={projectUrl(m.key) + "/audit"}
+                          download="audit.json"
+                        >
+                          Download server audit
+                        </a>
+                      )}
                       {timeline(cursor + 1)}
                     </>
                   )}
                   {page === "Deliverables" &&
                     (m.state === "Delivered" ? (
                       <>
-                        {[
-                          "bundle.zip",
-                          "budget.xlsx",
-                          "report.docx",
-                          "brand.svg",
-                          "index.html",
-                        ].map((file) => (
+                        {(m.live
+                          ? (m.files ?? [])
+                          : [
+                              "bundle.zip",
+                              "budget.xlsx",
+                              "report.docx",
+                              "brand.svg",
+                              "index.html",
+                            ]
+                        ).map((file) => (
                           <button
                             key={file}
                             onClick={() =>
@@ -1009,11 +1167,7 @@ function App() {
                             {file}
                           </button>
                         ))}
-                        <iframe
-                          title="Registration preview"
-                          sandbox="allow-scripts"
-                          srcDoc={website(m)}
-                        />
+                        <Preview key={m.key} mission={m} />
                       </>
                     ) : (
                       <button onClick={() => open("Plan")}>

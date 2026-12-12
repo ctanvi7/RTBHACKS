@@ -6,3 +6,6 @@ uagents==0.26.1
 openai-agents==0.27.0
 httpx==0.28.1
 python-dotenv==1.2.2
+openpyxl==3.1.5
+python-docx==1.2.0
+lxml==6.1.1

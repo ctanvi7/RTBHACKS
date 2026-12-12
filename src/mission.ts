@@ -61,12 +61,35 @@ export type Brief = {
   budget: number;
   notes: string;
 };
-export type EventRow = { id: number; info: string; time: string };
+export type EventRow = {
+  id: number;
+  info: string;
+  time: string;
+  actor?: string;
+  seq?: number;
+  kind?: string;
+  sha?: string;
+  sender?: string;
+  recipient?: string;
+  message_id?: string;
+};
 export type Mission = Brief & {
   key: string;
   log: EventRow[];
   state: string;
   live: boolean;
+  mode?: "tools" | "openai";
+  plan?: {
+    summary: string;
+    tasks: { role: number; needs: number[]; objective: string }[];
+  };
+  plan_hash?: string;
+  done?: number[];
+  active?: number[];
+  review?: string;
+  results?: Record<number, string>;
+  files?: string[];
+  offline?: boolean;
 };
 export const blank = {
   title: "Christmas for a Cause",

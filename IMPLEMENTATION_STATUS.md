@@ -1,19 +1,26 @@
-# Release scope
+# Pipeline audit
 
-## Working
+Previously a text review could trigger delivery before file generation, the UI could manufacture exports and all roles could repeat on revision. Server delivery now requires a validated stored release. Demo timing and generated dialogue belong only to the simulated path.
 
-- Browser-local onboarding, roster, company notes, mission history, approval, pause, cancellation, recorded replay and XP.
-- Interactive winter office with six combined spaces, lighting, instanced furniture, room and employee focus, graphics controls and a software fallback.
-- One configurable event workflow with a fundraiser preset, task prerequisites, hiring checks, parallel design and finance, basic allocation checks, preview and ZIP, DOCX, XLSX, HTML and SVG exports.
-- Optional FastAPI service with SQLite, a local uAgents team, an OpenAI structured output adapter, a fixed graph, server events and one bounded review revision.
+## Reproduce
 
-## Verification
+After setup in README, run these from the repository root.
 
-TypeScript and Vite build passed. Nine Node tests passed including reading back generated files, dependency order and allocation checks plus six sampled route clearance checks. Three Python tests passed including local uAgents messaging, a full approval-to-delivery API run with one revision, invalid graphs and cookie isolation. Model responses were fixtures. No live OpenAI key was available. The browser test exercised software rendering, approval, delivery, registration preview and ZIP download. WebGL acceleration, mobile devices and performance targets remain unverified. Vite warns about the lazy 3D chunk size.
+```sh
+npm test
+npm run build
+python -m unittest discover -v
+TRACE_DIR=../proof python -m tests.mission
+```
 
-## Remaining
+The last command uses a temporary database and an explicit test operator approval. Keep the resulting audit private. Set MISSION_MODE=openai alongside both server variables to run a billable provider test.
 
-- Characters use blended joint rotations on rigid GLB parts. Skin deformation, crowd avoidance and dynamic navigation remain open. Six fixed routes are checked against desk, chair, sofa and partition footprints. The software renderer uses cached depth and animates on movement and work. It has no idle character animation.
-- Dynamic project graphs, additional mission families, verified web research, model-selected tool calling, full semantic checks, detailed usage metering, artifact versioning and more replay controls. Extra hires are roster entries only. Demo guidance is template-based. Review outputs and prices before real use.
-- Production identity, Supabase database and storage, independent company workspaces, distributed scheduling, migrations, hardened quotas, automatic SSE retries and durable server file storage.
-- Agentverse registration, ASI:One, Linq, Nebius and optional strategy/board features. No sponsor service is claimed as verified. The local transport subclasses the pinned uAgents startup hook to avoid Almanac status updates. Recheck this hook before SDK upgrades.
+## Observed fundraiser run
+
+Six local Fetch.ai identities exchanged 21 messages. Events 1–8 cover submission, planning and approval. Ivy selected a team quiz, acoustic showcase and bake stall. Events 14–19 show concurrent Mia and Finn assignments and acknowledgements. Olivia produced the schedule. Max used four upstream files and Nova passed 13 checks on five inputs. Events 39–40 record system packaging and release. The client downloaded each file and verified its digest. The planned allocation is ₹25,000 for 200 guests. Costs are estimates. The date, venue and beneficiary still need confirmation.
+
+12 Python and 9 Node tests passed. Browser checks included approval, delivery, ZIP download, replay, persistence across service restart and the sandboxed registration button. A blocked submit handler was replaced with local validation. No registration or payment is collected.
+
+## Limits
+
+The local catalogue is curated, with no live vendor research. Planning supports the six event roles. Skill gaps use roster coverage. OpenAI credentials were absent. Real provider planning, role guidance, QA, revisions and provider errors remain unverified. Tests use fixtures for model responses, targeted revisions, throttling, invalid output and timeouts. External Agentverse messaging is outside this local implementation. The static site serves the simulated demo. The 3D bundle still triggers a Vite chunk warning.
