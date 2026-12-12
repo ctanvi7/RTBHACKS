@@ -8,10 +8,31 @@ import shlex
 import shutil
 import subprocess
 from uuid import uuid4
+from time import time
 from pathlib import Path
 import logging
 from tempfile import TemporaryDirectory
 from .contracts import Problem
+
+
+def reserve_public_vm():
+    """Bound public VM creation attempts across users in the current database."""
+    if os.getenv("TINY_PUBLIC_GUEST_ACCESS") != "1":
+        return
+    from sqlalchemy import text
+    from .main import engine
+
+    limit = max(0, min(20, int(os.getenv("TINY_LUXOR_DAILY_LIMIT", "4"))))
+    day = int(time()) // 86400
+    with engine.begin() as db:
+        db.execute(text("CREATE TABLE IF NOT EXISTS luxor_usage(day INTEGER PRIMARY KEY, calls INTEGER NOT NULL)"))
+        db.execute(text("DELETE FROM luxor_usage WHERE day < :day"), {"day": day})
+        used = db.execute(
+            text("INSERT INTO luxor_usage VALUES (:day, 1) ON CONFLICT(day) DO UPDATE SET calls=luxor_usage.calls+1 RETURNING calls"),
+            {"day": day},
+        ).scalar_one()
+    if used > limit:
+        raise Problem("luxor_daily_limit")
 
 
 async def verify(role, raw, emit, page=None):
@@ -22,7 +43,8 @@ async def verify(role, raw, emit, page=None):
         raise Problem("luxor_cli_missing")
     if len(raw) > 64000:
         raise Problem("workstation_file_limit")
-    name = "tinycorp-" + uuid4().hex
+    await asyncio.to_thread(reserve_public_vm)
+    name = "elfworks-" + uuid4().hex
     # Preserve the CLI runtime search path, but never forward other API keys.
     env = {
         "PATH": os.environ.get("PATH", os.defpath),

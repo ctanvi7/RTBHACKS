@@ -89,12 +89,15 @@ async def quick_budget(command, sender, seed):
                 )
                 response.raise_for_status()
         except httpx.HTTPError:
-            pass
+            import logging
+            logging.getLogger("elfworks.telemetry").warning("Fetch telemetry delivery failed")
+        else:
+            print("Fetch telemetry accepted", flush=True)
     return "ElfWorks · computed planning allocation (INR; estimates, not quotes): " + json.dumps(amounts) + f". Total: INR {sum(amounts.values())}. Guests: {people}."
 
 
 def main():
-    seed = os.environ["TINY_MAILBOX_SEED"]
+    seed = os.getenv("TINY_MAILBOX_SEED") or os.environ["AGENT_SEED"]
     allowed = {s.strip() for s in os.getenv("TINY_MAILBOX_SENDERS", "").split(",") if s.strip()}
     if len(seed) < 32 or not all(s.startswith("agent1") for s in allowed):
         raise ValueError(
@@ -158,6 +161,7 @@ def main():
         ctx.logger.info("Reply acknowledged %s", msg.acknowledged_msg_id)
 
     agent.include(protocol, publish_manifest=True)
+    print("ElfWorks public agent address:", agent.address, flush=True)
     agent.run()
 
 

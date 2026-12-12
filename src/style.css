@@ -652,3 +652,15 @@ aside article p {
 .workbench details,.modal details{padding:9px 0;overflow-wrap:anywhere}
 .modal summary,.workbench a{color:#f6d697;cursor:pointer}
 .modal article{overflow-wrap:anywhere}
+
+/* Keep the narrow landing header and hero in document flow, never overlapping. */
+@media (max-width: 760px) {
+  .home { overflow-y: auto; }
+  .home header { min-height: 64px; gap: 8px; padding: 12px 5%; }
+  .home header .brand { font-size: clamp(18px, 5.5vw, 24px); flex-shrink: 0; }
+  .home header .outline { padding: 8px 12px; font-size: 12px; }
+  .home .hero { position: relative; inset: auto; transform: none; margin: 20px 6% 0; width: 88%; }
+  .home .hero .row { flex-wrap: wrap; gap: 8px; }
+  .home .hero a { pointer-events: auto; }
+  .home .scene { inset: 48% -4% 0; }
+}
