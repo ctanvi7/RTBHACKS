@@ -14,10 +14,11 @@ from fastapi.responses import JSONResponse, HTMLResponse
 from .local import app
 
 origin = os.environ["TINY_PUBLIC_ORIGIN"]
-accounts = json.loads(os.environ["TINY_COMPANY_TOKEN_HASHES"])
+guest_access = os.getenv("TINY_PUBLIC_GUEST_ACCESS") == "1"
+accounts = json.loads(os.getenv("TINY_COMPANY_TOKEN_HASHES", "{}"))
 if (
     urlsplit(origin).scheme != "https"
-    or not accounts
+    or (not guest_access and not accounts)
     or not all(isinstance(v, str) and len(v) == 64 for v in accounts.values())
 ):
     raise RuntimeError(
@@ -48,14 +49,25 @@ async def authenticate(req, call_next):
         )
     except (ValueError, UnicodeError):
         authorised = False
-    if not authorised:
+    if not authorised and not guest_access:
         return JSONResponse(
             {"detail": "Company login required"},
             401,
             headers={"WWW-Authenticate": 'Basic realm="TinyCorp"'},
         )
-    req.state.company = hashlib.sha256(("company/" + company).encode()).hexdigest()
-    if req.method == "POST":
+    if authorised:
+        req.state.company = hashlib.sha256(("company/" + company).encode()).hexdigest()
+    else:
+        # Issue an unpredictable, browser-specific session; never share a guest owner.
+        cookie = req.cookies.get("tc_session", "")
+        if len(cookie) != 43 or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_" for c in cookie):
+            cookie = secrets.token_urlsafe(32)
+            new_guest_cookie = cookie
+        else:
+            new_guest_cookie = None
+        req.state.company = hashlib.sha256(("guest/" + cookie).encode()).hexdigest()
+    if req.method in ("POST", "PUT", "PATCH", "DELETE"):
+
         window = int(time()) // 3600
         with main.engine.begin() as db:
             db.execute(
@@ -73,7 +85,14 @@ async def authenticate(req, call_next):
                 ),
                 {"company": req.state.company, "window": window},
             ).scalar_one()
-        if used > 120:
+            if not authorised:
+                total = db.execute(
+                    text("INSERT INTO public_usage VALUES (:company,:window,1) ON CONFLICT(company,window) DO UPDATE SET calls=public_usage.calls+1 RETURNING calls"),
+                    {"company": "guest-global", "window": window},
+                ).scalar_one()
+            else:
+                total = 0
+        if used > (120 if authorised else 30) or total > 120:
             return JSONResponse(
                 {"detail": "Company hourly request limit reached"},
                 429,
@@ -92,6 +111,8 @@ async def authenticate(req, call_next):
         )
     else:
         response = await call_next(req)
+    if not authorised and new_guest_cookie:
+        response.set_cookie("tc_session", new_guest_cookie, httponly=True, secure=True, samesite="strict", max_age=30 * 86400)
     response.headers["Cache-Control"] = "private, no-store"
     response.headers["Strict-Transport-Security"] = "max-age=31536000"
     response.headers["X-Content-Type-Options"] = "nosniff"
