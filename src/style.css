@@ -442,3 +442,204 @@ summary {
     max-height: 45vh;
   }
 }
+main {
+  background: radial-gradient(
+    ellipse at 69% 48%,
+    #385967 0,
+    #1b3842 42%,
+    #10242d 78%,
+    #0b1e27
+  );
+}
+.hq {
+  background: radial-gradient(
+    ellipse at center,
+    #42616a,
+    #213d49 44%,
+    #0d222d 86%
+  );
+}
+.scene {
+  filter: drop-shadow(0 32px 28px #060f2080);
+}
+.home .scene {
+  left: 34%;
+  right: -1%;
+}
+.flurry {
+  position: absolute;
+  inset: -100px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.48;
+  background-image:
+    radial-gradient(circle, #fff 1px, transparent 1.65px),
+    radial-gradient(circle, #cfeaff 0.8px, transparent 1.1px);
+  background-size:
+    218px 177px,
+    143px 222px;
+  animation: drift 17s linear infinite;
+}
+@keyframes drift {
+  to {
+    background-position:
+      218px 354px,
+      -143px 222px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flurry {
+    animation: none;
+  }
+}
+aside.glass,
+.dock,
+.modal {
+  background: linear-gradient(145deg, #182e35f2, #0e242bf2);
+  border: 1px solid #c3e9ee30;
+  box-shadow:
+    0 16px 44px #07162140,
+    inset 0 1px #fff1;
+}
+aside.glass {
+  width: 210px;
+  top: 11%;
+  max-height: 55vh;
+  padding: 17px;
+  scrollbar-width: none;
+}
+aside.glass.right {
+  max-height: 39vh;
+}
+aside h3 {
+  font-size: 19px;
+  line-height: 1.24;
+  margin-bottom: 0;
+}
+aside button.fold {
+  position: absolute;
+  right: 11px;
+  top: 11px;
+  padding: 7px;
+  border-radius: 50%;
+  background: #fff1;
+}
+.fold[aria-expanded="false"] {
+  transform: rotate(-90deg);
+}
+aside progress {
+  appearance: none;
+  height: 5px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff2;
+}
+progress::-webkit-progress-bar {
+  background: #fff1;
+}
+progress::-webkit-progress-value {
+  background: #9ed8b3;
+}
+aside article p {
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+aside article:hover p {
+  display: block;
+}
+.dock {
+  border-radius: 30px;
+  padding: 6px 9px;
+}
+.dock button {
+  border-radius: 50%;
+  padding: 11px;
+}
+.dock button:last-child {
+  background: #ffda98;
+  color: #112e35;
+  margin-left: 6px;
+}
+.person,
+.hover-name {
+  background: #0c242df5;
+  color: #ffe5ae;
+  border-radius: 20px;
+  font-size: 12px;
+  border: 1px solid #fbdd9f66;
+  padding: 7px 12px;
+  box-shadow: 0 7px 15px #07162138;
+}
+.hover-name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.room-drawer {
+  place-items: center end;
+  padding: 18px;
+  background: none;
+}
+.room-drawer .modal {
+  width: min(32vw, 425px);
+}
+.room-drawer .modal,
+.profile .modal {
+  max-height: 78vh;
+  padding: 20px;
+}
+@media (max-width: 760px) {
+  .home .scene {
+    inset: 44% -4% -4%;
+  }
+  aside.glass.left {
+    top: 106px;
+    max-height: 134px;
+    width: 92%;
+  }
+  .room-drawer {
+    place-items: end center;
+  }
+  .room-drawer .modal,
+  .profile .modal {
+    width: 100%;
+    max-height: 41vh;
+  }
+  .dock button {
+    padding: 9px;
+  }
+}
+.model-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+.model-error button {
+  margin: auto;
+}
+aside article p {
+  display: block;
+  overflow: visible;
+}
+.hq .scene {
+  overflow: hidden;
+}
+.hq .sign {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .dock {
+    gap: 0;
+  }
+  .room-drawer .modal {
+    padding: 14px;
+  }
+  .home .hero h1 {
+    font-size: min(11vw, 6.4vh);
+  }
+}

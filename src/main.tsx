@@ -20,6 +20,7 @@ import {
   Focus,
   Pause,
   PanelLeft,
+  ChevronDown,
   History,
   Check,
   Download,
@@ -159,6 +160,8 @@ function App() {
   const d = useData(),
     nav = useNavigate(),
     landing = useLocation().pathname != "/office" || !d.company;
+  const [compact, fold] = useState(false),
+    [quiet, mute] = useState(false);
   const [saving, busy] = useState(false);
   const [page, show] = useState(""),
     [focus, setFocus] = useState(-1),
@@ -342,10 +345,11 @@ function App() {
   return (
     <main className={landing ? "home" : "hq"}>
       <div className="stars" />
+      {d.festive && d.quality > 0 && !pause && <div className="flurry" />}
       <div className="scene">
         <Suspense fallback={<small>Opening headquarters…</small>}>
           <World
-            key={reset}
+            reset={reset}
             landing={landing}
             focus={focus}
             select={select}
@@ -457,56 +461,80 @@ function App() {
         </>
       ) : (
         <>
-          {panels && (
+          {panels && focus < 0 && (
             <>
               <aside className="left glass">
+                <button
+                  className="fold"
+                  aria-expanded={!compact}
+                  onClick={() => fold(!compact)}
+                  aria-label="Toggle mission panel"
+                >
+                  <ChevronDown size={17} />
+                </button>
                 <small>
                   {m?.live ? "LIVE · SERVER" : "GUEST DEMO · LOCAL"}
                 </small>
                 <h3>{m?.title || d.company}</h3>
-                <p>
-                  {d.team.length} employees · {xp} XP
-                </p>
-                {m && (
-                  <>
-                    <button onClick={() => open("Plan")}>
-                      {m.state} · {done.length}/6 <ChevronRight size={16} />
-                    </button>
-                    <progress value={done.length} max="6" />
-                    {[0, 1, 3, 4, 2, 5].map((i) => (
-                      <button key={i} onClick={() => select(i + 6)}>
-                        <b
-                          className="dot"
-                          style={{
-                            background: active.includes(i)
-                              ? "#fed085"
-                              : done.includes(i)
-                                ? "#78deac"
-                                : "#627972",
-                          }}
-                        />
-                        {steps[i]}
+                <div hidden={compact}>
+                  <p>
+                    {d.team.length} employees · {xp} XP
+                  </p>
+                  {m && (
+                    <>
+                      <button onClick={() => open("Plan")}>
+                        {m.state} · {done.length}/6 <ChevronRight size={16} />
                       </button>
-                    ))}
-                  </>
-                )}
-                {m?.state === "Delivered" ? (
-                  <button
-                    className="primary"
-                    onClick={() => open("Deliverables")}
-                  >
-                    Open delivery <Gift />
-                  </button>
-                ) : (
-                  newBtn
-                )}
+                      <progress value={done.length} max="6" />
+                      {[0, 1, 3, 4, 2, 5].map((i) => (
+                        <button key={i} onClick={() => select(i + 6)}>
+                          <b
+                            className="dot"
+                            style={{
+                              background: active.includes(i)
+                                ? "#fed085"
+                                : done.includes(i)
+                                  ? "#78deac"
+                                  : "#627972",
+                            }}
+                          />
+                          {steps[i]}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                  {m?.state === "Delivered" ? (
+                    <button
+                      className="primary"
+                      onClick={() => open("Deliverables")}
+                    >
+                      Open delivery <Gift />
+                    </button>
+                  ) : (
+                    newBtn
+                  )}
+                </div>
               </aside>
               <aside className="right glass">
+                <button
+                  className="fold"
+                  aria-expanded={!quiet}
+                  onClick={() => mute(!quiet)}
+                  aria-label="Toggle activity panel"
+                >
+                  <ChevronDown size={17} />
+                </button>
                 <small>ACTIVITY LOG</small>
-                {active.map((i) => (
-                  <p key={i}>{title(i)}</p>
-                ))}
-                {m ? timeline(m.log.length) : <p>Assign an event to begin.</p>}
+                <div hidden={quiet}>
+                  {active.map((i) => (
+                    <p key={i}>{title(i)}</p>
+                  ))}
+                  {m ? (
+                    timeline(m.log.length)
+                  ) : (
+                    <p>Assign an event to begin.</p>
+                  )}
+                </div>
               </aside>
             </>
           )}
@@ -528,7 +556,14 @@ function App() {
       )}
       {page && (
         <div
-          className={"shade " + (page === "Profile" ? "profile" : "")}
+          className={
+            "shade " +
+            (page === "Profile"
+              ? "profile"
+              : focus >= 0 && roomPages.includes(page)
+                ? "room-drawer"
+                : "")
+          }
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) open("");
           }}
@@ -559,9 +594,7 @@ function App() {
                 }}
               >
                 {d.guest && (
-                  <p>
-                    Your guest missions will stay in this workspace.
-                  </p>
+                  <p>Your guest missions will stay in this workspace.</p>
                 )}
                 <label>
                   Company name

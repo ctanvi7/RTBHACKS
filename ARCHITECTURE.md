@@ -1,6 +1,6 @@
 # Architecture
 
-React, TypeScript, Vite, Tailwind, Motion and Zustand power the client. React Three Fiber and Drei manage the orthographic Three.js scene. If WebGL2 is unavailable, a depth-buffer rasterizer projects the same architecture and simplified employees onto Canvas. Both paths support orbit, zoom, employee and room selection.
+React, TypeScript, Vite, Tailwind, Motion and Zustand power the client. React Three Fiber and Drei manage the orthographic Three.js scene. If WebGL2 is unavailable, a depth-buffer rasterizer projects the same architecture and the same GLB employee parts onto Canvas. Both paths support orbit, zoom, employee and room selection.
 
 ```mermaid
 flowchart TD

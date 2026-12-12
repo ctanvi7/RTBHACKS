@@ -1,7 +1,13 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, OrbitControls } from "@react-three/drei";
 import * as T from "three";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { build, character, loadKit, floor } from "./lodge";
+import { seats, route, lengthOf, along } from "./routes";
+import { useState, use } from "react";
+const assets = loadKit().then(
+  () => true,
+  () => false,
+);
 import { useMemo, useRef, useEffect, Component, type ReactNode } from "react";
 export const rooms = ["Brain", "Plan", "Court", "Founder", "Team", "Vault"];
 const coords = [
@@ -12,287 +18,20 @@ const coords = [
   [0, 3],
   [6, 3],
 ];
-const seats = [
-  [-6, 3.8],
-  [-6, -2.1],
-  [-1.35, 2.3],
-  [1.35, 2.3],
-  [0, 4.6],
-  [6, -2.1],
-  [5, 3.8],
-  [7, 3.8],
-  [-7, 1.5],
-  [-4.6, 1.4],
-  [4.5, -1.3],
-  [7.7, -1.4],
-  [-7.7, -1.5],
-];
-const wood = "#a3542c",
-  oak = "#e8a568",
-  pine = "#195348",
-  ink = "#203138",
-  snow = "#e8f7ff",
-  gold = "#ffbc47",
-  red = "#d9463c";
-function build(festive: boolean) {
-  const g = new T.Group(),
-    shapes = [
-      new T.BoxGeometry(),
-      new T.SphereGeometry(0.5, 12, 8),
-      new T.ConeGeometry(0.5, 1, 10),
-      new RoundedBoxGeometry(1, 1, 1, 2, 0.12),
-      new T.CylinderGeometry(0.5, 0.5, 1, 14),
-    ];
-  const bins: Record<string, { m: T.Matrix4; c: string }[]> = {};
-  let seed = 29;
-  const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  function put(
-    k: number,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    c: string,
-    a = 0,
-    lit = false,
-  ) {
-    const t = new T.Object3D();
-    t.position.set(x, y, z);
-    t.rotation.y = a;
-    t.scale.set(w, h, d);
-    t.updateMatrix();
-    (bins[k + (lit ? 5 : 0)] ??= []).push({ m: t.matrix, c });
-  }
-  const box = (
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    c: string,
-  ) => put(0, x, y, z, w, h, d, c);
-  const ball = (
-    x: number,
-    y: number,
-    z: number,
-    r: number,
-    c: string,
-    l = false,
-  ) => put(1, x, y, z, r, r, r, c, 0, l);
-  function tree(x: number, z: number, h: number, decor = false) {
-    put(4, x, 0.28, z, 0.33, 0.8, 0.33, wood);
-    for (let i = 0; i < 3; i++) {
-      let y = h * (0.34 + i * 0.22),
-        r = h * (0.58 - i * 0.105);
-      put(2, x, y, z, r, h * 0.48, r, i === 1 ? "#236859" : pine);
-      if (!decor)
-        put(2, x, y + h * 0.055, z, r * 0.87, h * 0.41, r * 0.87, snow);
-      if (decor || (festive && z < 0))
-        for (let j = 0; j < 10; j++) {
-          let a = j * 0.628 + i;
-          ball(
-            x + Math.sin(a) * r * 0.404,
-            y - h * 0.146,
-            z + Math.cos(a) * r * 0.404,
-            0.12,
-            j % 3 ? "#ffdc7b" : red,
-            j % 3 !== 0,
-          );
-        }
-    }
-    if (decor) ball(x, h, z, 0.32, gold, true);
-  }
-  put(3, 0, -1.23, 0, 24, 1.6, 17, "#38586a");
-  put(3, 0, -0.53, 0, 24.2, 0.67, 17.2, snow);
-  for (let i = 0; i < 12; i++) tree(-10.7 + i * 1.94, -7.25, 2 + rand() * 3);
-  for (let s of [-1, 1])
-    for (let i = 0; i < 6; i++)
-      tree(s * 10.5, -5 + i * 2.34, 2 + rand() * (i < 4 ? 2.3 : 1));
-  for (let i = 0; i < 55; i++)
-    put(1, rand() * 22 - 11, -0.19, 6.4 + rand() * 1.5, 0.7, 0.32, 0.55, snow);
-  box(0, -0.14, 0, 18.6, 0.45, 12.5, wood);
-  for (let i = 0; i < 32; i++)
-    box(
-      0,
-      0.09,
-      -5.81 + i * 0.375,
-      18.12,
-      0.08,
-      0.365,
-      ["#e2a064", "#efa969", "#eaaa71"][i % 3],
-    );
-  function chair(x: number, z: number, c = pine) {
-    put(4, x, 0.38, z, 0.19, 0.55, 0.19, ink);
-    put(3, x, 0.61, z, 0.85, 0.23, 0.79, c);
-    put(3, x, 1, z + 0.34, 0.85, 0.88, 0.19, c);
-    put(4, x, 0.17, z, 0.72, 0.08, 0.72, ink);
-  }
-  function desk(x: number, z: number, w = 2.25) {
-    for (let s of [-1, 1])
-      box(x + s * (w / 2 - 0.18), 0.55, z, 0.22, 0.89, 0.92, wood);
-    put(3, x, 1, z, w, 0.15, 1.12, oak);
-    box(x, 1.39, z - 0.22, 0.11, 0.69, 0.12, ink);
-    put(3, x, 1.68, z - 0.23, 1.1, 0.74, 0.12, ink);
-    put(0, x, 1.68, z - 0.16, 0.99, 0.61, 0.02, "#82c6c3", 0, true);
-    for (let i = 0; i < 3; i++)
-      box(
-        x - 0.1,
-        1.84 - i * 0.14,
-        z - 0.14,
-        0.59 - i * 0.09,
-        0.046,
-        0.01,
-        snow,
-      );
-    box(x, 1.1, z + 0.26, 0.75, 0.055, 0.26, ink);
-    put(4, x + 0.79, 1.21, z + 0.21, 0.21, 0.3, 0.21, red);
-    box(x - 0.86, 1.43, z, 0.05, 0.75, 0.05, ink);
-    put(2, x - 0.86, 1.86, z, 0.51, 0.46, 0.51, gold, 0, true);
-  }
-  for (let x = -8; x <= 8; x += 2) {
-    box(x, 1.68, -6, 2, 3.16, 0.2, "#38637a");
-    for (let s of [-1, 1])
-      box(x + s * 0.93, 1.7, -5.86, 0.13, 3.24, 0.27, wood);
-    box(x, 1.8, -5.86, 2, 0.12, 0.26, oak);
-    box(x, 0.52, -5.8, 2, 0.8, 0.37, wood);
-  }
-  box(0, 3.34, -6, 18.5, 0.26, 0.5, snow);
-  for (let i = 0; i <= 50; i++)
-    ball(
-      i * 0.36 - 9,
-      3.12 - 0.28 * Math.abs(Math.sin(i * 0.31)),
-      -5.55,
-      0.145,
-      i % 4 ? "#fff3ae" : "#ff7653",
-      true,
-    );
-  for (let s of [-1, 1]) {
-    box(s * 9, 1.25, -2, 0.28, 2.35, 8, wood);
-    box(s * 9, 2.45, -2, 0.44, 0.15, 8.25, oak);
-    for (let z of [-5, -3, -1, 1]) {
-      box(s * 8.84, 1.48, z, 0.08, 1.44, 1.7, "#47768a");
-      box(s * 8.76, 1.48, z, 0.09, 1.46, 0.09, oak);
-    }
-    for (let z of [-4, 4.45]) {
-      box(s * 3, 0.59, z, 0.18, 0.97, 3.4, wood);
-      box(s * 3, 1.1, z, 0.23, 0.1, 3.5, oak);
-    }
-    box(s * 6.95, 0.53, 0, 4.2, 0.82, 0.2, wood);
-    for (let x of [3.1, 8.9]) {
-      box(s * x, 0.88, 6, 0.36, 1.6, 0.36, wood);
-      ball(s * x, 1.84, 6, 0.38, "#fff2ac", true);
-    }
-    box(s * 6, 0.42, 6, 5.8, 0.61, 0.22, wood);
-  }
-  for (let [i, [x, z]] of coords.entries()) {
-    put(
-      3,
-      x,
-      0.156,
-      z,
-      4.97,
-      0.044,
-      4.65,
-      [pine, "#9b433b", "#486769", "#a34c4c", "#49736b", "#b65534"][i],
-    );
-    put(3, x, 0.182, z, 4.71, 0.014, 4.4, "#efc986");
-    put(
-      3,
-      x,
-      0.195,
-      z,
-      4.63,
-      0.018,
-      4.32,
-      [pine, "#9b433b", "#486769", "#a34c4c", "#49736b", "#b65534"][i],
-    );
-    put(4, x - 2.22, 0.49, z - 1.7, 0.55, 0.65, 0.55, "#e6cca8");
-    for (let j = 0; j < 6; j++)
-      put(
-        1,
-        x - 2.22 + rand() * 0.5 - 0.25,
-        1 + rand() * 0.53,
-        z - 1.7 + rand() * 0.44,
-        0.35,
-        0.78,
-        0.4,
-        j % 2 ? pine : "#6bad58",
-      );
-  }
-  for (let x of [-6, 6]) {
-    desk(x, -3);
-    chair(x, -1.76);
-    if (x > 0) desk(x, -4.77, 3.3);
-  }
-  for (let i = 0; i < 4; i++) {
-    box(-6, 0.48 + i * 0.69, -5.35, 4, 0.12, 0.54, wood);
-    for (let j = 0; j < 15; j++)
-      box(
-        -7.8 + j * 0.255,
-        0.82 + i * 0.69,
-        -5.35,
-        0.21,
-        0.44 + rand() * 0.15,
-        0.39,
-        [red, pine, oak, snow][j % 4],
-      );
-  }
-  desk(-6, 2.95, 3.65);
-  chair(-6, 4.25);
-  for (let x of [-1.35, 1.35]) {
-    desk(x, 1.42);
-    chair(x, 2.7);
-  }
-  desk(0, 3.76);
-  chair(0, 5.1);
-  put(3, 0, 0.92, -3, 3.53, 0.21, 1.55, oak);
-  for (let s of [-1, 1]) {
-    for (let x of [-1.15, 0, 1.15]) chair(x, -3 + s * 1.26, "#34494b");
-    chair(2.2 * s, -3);
-    box(0.92 * s, 1.05, -3, 0.56, 0.05, 0.41, snow);
-    box(s, 0.54, -3, 0.32, 0.78, 1, wood);
-  }
-  box(0, 1.99, -5.49, 3.6, 1.97, 0.2, ink);
-  box(0, 2, -5.37, 3.35, 1.72, 0.06, pine);
-  tree(6.1, 1.83, 3.92, true);
-  put(3, -7.99, 0.56, 3.8, 1.12, 0.79, 2.85, "#e6ab68");
-  put(3, -8.44, 1, 3.8, 0.32, 1.12, 2.91, "#efb67f");
-  for (let i = 0; i < 10; i++) {
-    let x = 4.3 + rand() * 3.9,
-      z = 4.22 + rand() * 1.32,
-      h = 0.51 + rand() * 0.57;
-    box(x, 0.21 + h / 2, z, 0.74, h, 0.71, [pine, red, oak][i % 3]);
-    box(x, 0.21 + h / 2, z, 0.14, h + 0.03, 0.73, gold);
-    box(x, 0.22 + h / 2, z, 0.76, h + 0.02, 0.12, gold);
-  }
-  for (let i = 0; i < 4; i++)
-    box(0, -0.11, 6.4 + i * 0.54, 3, 0.35 - i * 0.055, 0.51, oak);
-  for (let s of [-1, 1]) {
-    box(s * 2, 0.98, 6.07, 0.22, 1.94, 0.24, wood);
-    ball(s * 2, 2, 6, 0.32, gold, true);
-  }
-  box(0, 0.69, 6.12, 3.91, 0.76, 0.18, pine);
-  for (let [key, items] of Object.entries(bins)) {
-    let k = +key;
-    let mesh = new T.InstancedMesh(
-      shapes[k % 5],
-      k >= 5 ? new T.MeshBasicMaterial() : new T.MeshStandardMaterial(),
-      items.length,
-    );
-    items.forEach(({ m, c }, i) => {
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, new T.Color(c));
-    });
-    mesh.castShadow = k < 5;
-    mesh.receiveShadow = true;
-    g.add(mesh);
-  }
-  return g;
+function destination(p: Props, i: number) {
+  return p.meeting ? route(i).at(-1)! : seats[i];
+}
+function aim(p: Props) {
+  const [x, z] =
+    p.focus < 0
+      ? [0, 0]
+      : p.focus < 6
+        ? coords[p.focus]
+        : destination(p, p.focus - 6);
+  return [x, z];
 }
 type Props = {
+  reset: number;
   landing: boolean;
   focus: number;
   team: number[];
@@ -306,108 +45,178 @@ type Props = {
   meeting: boolean;
 };
 function Person({ i, p }: { i: number; p: Props }) {
-  const ref = useRef<T.Group>(null!),
-    arms = useRef<T.Group>(null!),
-    legs = useRef<T.Group>(null!);
-  const busy = p.active.includes(i),
-    [x, z] = seats[i];
-  const skin = ["#edac7f", "#c77c50", "#9c5837", "#ffd2ac"][i % 4],
-    hair = ["#5e3424", "#352520", "#262331", "#a64d27"][i % 4];
-  const part = (pos: number[], scale: number[], color: string) => (
-    <mesh
-      position={pos as T.Vector3Tuple}
-      scale={scale as T.Vector3Tuple}
-      castShadow
-    >
-      <sphereGeometry args={[0.5, 16, 12]} />
-      <meshStandardMaterial color={color} />
-    </mesh>
+  const { root, head, limbs } = useMemo(
+    () => character(i, p.colors[i]),
+    [i, p.colors[i]],
   );
-  useFrame(({ clock }, dt) => {
-    let obj = ref.current,
-      t = clock.elapsedTime * 5 + i;
-    let meet = p.meeting && i < 6,
-      tx = meet ? ((i % 3) - 1) * 1.17 : x,
-      tz = meet ? (i < 3 ? -1.25 : -4.2) : z;
-    const moving = Math.hypot(tx - obj.position.x, tz - obj.position.z) > 0.04;
-    let a = obj.position;
-    const move = (n: number, end: number) =>
-      n + Math.sign(end - n) * Math.min(Math.abs(n - end), dt * 3);
-    if (moving) {
-      if (
-        Math.abs(tx - a.x) > 0.01 &&
-        Math.abs(a.z) > 0.08 &&
-        Math.abs(a.x - x) < 0.01 &&
-        meet
-      ) {
-        a.z = move(a.z, 0);
-      } else if (Math.abs(tx - a.x) > 0.01) a.x = move(a.x, tx);
-      else a.z = move(a.z, tz);
-    }
-    obj.rotation.y = busy ? Math.PI : 0.39;
-    arms.current.rotation.x = busy ? -0.9 + Math.sin(t * 2) * 0.18 : 0;
-    legs.current.rotation.x = moving ? Math.sin(t * 2) * 0.58 : 0;
-    a.y =
-      0.23 +
-      (moving
-        ? 0.09 * Math.abs(Math.sin(t * 2))
-        : p.paused
+  useEffect(
+    () => () =>
+      root.traverse((child) => {
+        if (child instanceof T.Mesh) child.material.dispose();
+      }),
+    [root],
+  );
+  const path = route(i),
+    total = lengthOf(path);
+  const position = useRef(0),
+    angle = useRef(0.38),
+    blend = useRef(0),
+    typing = useRef(0);
+  const [hover, highlight] = useState(false),
+    active = p.active.includes(i);
+  useFrame(({ clock }, delta) => {
+    const dt = Math.min(delta, 0.075),
+      t = clock.elapsedTime + i * 1.47;
+    const old = position.current,
+      goal = p.meeting ? total : 0;
+    position.current =
+      old + Math.sign(goal - old) * Math.min(Math.abs(goal - old), dt * 2.46);
+    const [x, z] = along(path, position.current),
+      [u, v] = along(path, old);
+    const walking = old !== position.current;
+    const facing = walking
+      ? Math.atan2(x - u, z - v)
+      : p.meeting && i < 6
+        ? z < -3
           ? 0
-          : 0.025 * Math.sin(t));
+          : Math.PI
+        : active
+          ? Math.PI - 0.28
+          : 0.36 + Math.sin(i * 2) * 0.44;
+    angle.current +=
+      Math.atan2(
+        Math.sin(facing - angle.current),
+        Math.cos(facing - angle.current),
+      ) *
+      (1 - Math.exp(-dt * 11));
+    root.rotation.y = angle.current;
+    blend.current = T.MathUtils.damp(blend.current, walking ? 1 : 0, 13, dt);
+    typing.current = T.MathUtils.damp(
+      typing.current,
+      active && !walking ? 1 : 0,
+      10,
+      dt,
+    );
+    const walk = blend.current,
+      work = typing.current,
+      stride = Math.sin(t * 10.3) * walk;
+    root.position.set(
+      x,
+      floor +
+        0.049 * Math.abs(stride) +
+        (p.paused ? 0 : 0.012 * Math.sin(t * 2.2)),
+      z,
+    );
+    head.rotation.y = p.paused ? 0 : 0.156 * Math.sin(t * 1.07) * (1 - walk);
+    head.rotation.x = 0.13 * work + (p.paused ? 0 : 0.048 * Math.cos(t * 2.3));
+    for (const { arm, leg, s } of limbs) {
+      leg.rotation.x = s * stride * 0.62;
+      arm.rotation.x =
+        -s * stride * 0.54 - work * (1.27 + 0.14 * s * Math.sin(t * 13));
+      arm.rotation.z = s * (0.085 + 0.081 * work);
+    }
   });
   return (
     <group
-      ref={ref}
-      position={[x, 0.24, z]}
-      onClick={(e) => {
+      onPointerOver={(e) => {
         e.stopPropagation();
-        p.select(i + 6);
+        highlight(true);
+      }}
+      onPointerOut={() => highlight(false)}
+      onClick={(e) => {
+        if (e.delta < 5) {
+          e.stopPropagation();
+          p.select(6 + i);
+        }
       }}
     >
-      <group ref={legs}>
-        {[-1, 1].map((s) => (
-          <group key={s}>
-            {part([s * 0.16, 0.28, 0], [0.26, 0.57, 0.34], ink)}
-          </group>
-        ))}
-      </group>
-      {part([0, 0.77, 0], [0.7, 0.85, 0.54], p.colors[i])}
-      <group ref={arms} position={[0, 0.96, 0]}>
-        {[-1, 1].map((s) => (
-          <group key={s}>
-            {part([s * 0.38, -0.19, 0], [0.23, 0.56, 0.28], p.colors[i])}
-            {part([s * 0.38, -0.47, 0], [0.225, 0.24, 0.24], skin)}
-          </group>
-        ))}
-      </group>
-      {part([0, 1.48, 0], [0.96, 0.96, 0.91], skin)}
-      {part([0, 1.69, -0.1], [1.03, 0.74, 0.93], hair)}
-      {part([-0.26, 1.8, 0.25], [0.58, 0.34, 0.4], hair)}
-      {[-1, 1].map((s) => (
-        <group key={s}>
-          {part([s * 0.185, 1.46, 0.416], [0.085, 0.14, 0.06], ink)}
-          {part([s * 0.29, 1.36, 0.35], [0.14, 0.065, 0.045], "#df7863")}
-        </group>
-      ))}
-      {i % 3 === 0 && part([0.23, 2, -0.18], [0.45, 0.45, 0.45], hair)}
-      {i % 3 === 2 &&
-        [-1, 1].map((s) => (
-          <group key={s}>
-            {part([s * 0.48, 1.55, 0], [0.21, 0.42, 0.38], ink)}
-          </group>
-        ))}
-      {!p.landing && (busy || p.focus === i + 6) && (
-        <Html center position={[0, 2.7, 0]}>
-          <button className="marker" onClick={() => p.select(i + 6)}>
-            {p.labels[i]}
-          </button>
-        </Html>
-      )}
+      <primitive object={root}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+          <ringGeometry args={[0.44, 0.493, 36]} />
+          <meshBasicMaterial
+            color={hover || p.focus === 6 + i ? "#ffdf90" : "#233c32"}
+            transparent
+            opacity={hover || p.focus === 6 + i ? 0.96 : 0.14}
+          />
+        </mesh>
+        {!p.landing && (hover || active || p.focus === i + 6) && (
+          <Html center zIndexRange={[5, 1]} position={[0, 2.65, 0]}>
+            <button className="marker person" onClick={() => p.select(i + 6)}>
+              {p.labels[i]}
+            </button>
+          </Html>
+        )}
+      </primitive>
     </group>
   );
 }
+function Contacts({ spots }: { spots: number[][] }) {
+  const map = useMemo(() => {
+    const data = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < 4096; i++) {
+      const falloff = Math.max(
+        0,
+        1 - Math.hypot((i % 64) - 32, (i >> 6) - 32) / 32,
+      );
+      data.set([31, 15, 28, Math.round(156 * falloff * falloff)], i * 4);
+    }
+    const tex = new T.DataTexture(data, 64, 64);
+    tex.magFilter = T.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+  }, []);
+  useEffect(() => () => map.dispose(), [map]);
+  return (
+    <>
+      {spots.map(([x, z, w, d], i) => (
+        <mesh key={i} position={[x, 0.17, z]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[w * 1.6, d * 1.6]} />
+          <meshBasicMaterial transparent depthWrite={false} map={map} />
+        </mesh>
+      ))}
+    </>
+  );
+}
+function Glow({ lights }: { lights: T.Vector3[] }) {
+  const mesh = useMemo(() => {
+    const geo = new T.BufferGeometry().setFromPoints(lights);
+    const mat = new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { size: { value: 20 } },
+      vertexShader:
+        "uniform float size;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_PointSize=size;}",
+      fragmentShader:
+        "void main(){float d=length(gl_PointCoord-.5)*2.;gl_FragColor=vec4(1.,.49,.09,.58*pow(max(0.,1.-d),3.));}",
+    });
+    return new T.Points(geo, mat);
+  }, [lights]);
+  useFrame(
+    ({ camera, gl }) =>
+      (mesh.material.uniforms.size.value =
+        camera.zoom * gl.getPixelRatio() * 0.97),
+  );
+  useEffect(
+    () => () => {
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    },
+    [mesh],
+  );
+  return <primitive object={mesh} />;
+}
 function Stage(p: Props) {
-  const model = useMemo(() => build(p.festive), [p.festive]);
+  const {
+    world: model,
+    lights,
+    spots,
+  } = useMemo(() => build(p.festive, p.quality), [p.festive, p.quality]);
+  useEffect(
+    () => () => model.children.forEach((o) => (o as T.InstancedMesh).dispose()),
+    [model],
+  );
+  const [over, hover] = useState(-1);
   const controls = useRef<any>(null),
     { camera, size } = useThree();
   const dust = useRef<T.Points>(null!);
@@ -418,13 +227,18 @@ function Stage(p: Props) {
   const goal = useRef(new T.Vector3()),
     changing = useRef(true);
   useEffect(() => {
-    let [x, z] =
-      p.focus < 0 ? [0, 0] : p.focus < 6 ? coords[p.focus] : seats[p.focus - 6];
-    goal.current.set(x, 0.45, z);
+    const [x, z] = aim(p);
+    goal.current.set(x, p.focus >= 0 ? 1.1 : 1.05, z);
+    if (p.focus >= 0 && size.width > 760)
+      goal.current.add(
+        new T.Vector3(1, 0, 0)
+          .applyQuaternion(camera.quaternion)
+          .multiplyScalar(p.focus < 6 ? 1.28 : 0.85),
+      );
     changing.current = true;
-    if (p.focus < 0)
-      camera.position.set(12, 21, 29).add(controls.current.target);
-  }, [p.focus, p.landing, size.width, size.height]);
+    if (p.focus < 0 && controls.current)
+      camera.position.set(13, 26, 30).add(controls.current.target);
+  }, [p.focus, p.reset, p.meeting, p.landing, size.width, size.height]);
   useFrame((_, dt) => {
     if (!p.paused)
       dust.current.position.y = (dust.current.position.y - dt * 0.68 + 9) % 9;
@@ -433,8 +247,9 @@ function Stage(p: Props) {
         shift = goal.current.clone().sub(target),
         k = Math.min(dt * 5, 1);
       let zoom = Math.min(
-        size.width / (p.focus >= 0 ? 11 : p.landing ? 29 : 34),
-        size.height / (p.focus >= 0 ? 10 : 24),
+        size.width /
+          (p.focus >= 0 ? (p.focus < 6 ? 14 : 9) : p.landing ? 32 : 35),
+        size.height / (p.focus >= 0 ? (p.focus < 6 ? 10 : 7) : 25),
       );
       if (p.landing && size.width > 760) zoom *= 1.01;
       if (shift.length() < 0.01 && Math.abs(camera.zoom - zoom) < 0.1)
@@ -449,13 +264,16 @@ function Stage(p: Props) {
   });
   return (
     <>
-      <hemisphereLight args={["#fff3df", "#eed3dc", 1.55]} />
+      <hemisphereLight args={["#dceaff", "#e9b28c", 1.16]} />
       <directionalLight
         position={[-8, 18, 9]}
-        intensity={2.15}
+        intensity={1.86}
         color="#ffdfae"
         castShadow={p.quality > 0}
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize-width={p.quality === 2 ? 2048 : 1024}
+        shadow-mapSize-height={p.quality === 2 ? 2048 : 1024}
+        shadow-normalBias={0.022}
+        shadow-radius={3}
         shadow-camera-left={-15}
         shadow-camera-right={15}
         shadow-camera-top={15}
@@ -466,16 +284,25 @@ function Stage(p: Props) {
         <pointLight
           key={x}
           position={[x, 4, 0]}
-          intensity={24}
+          intensity={42}
           distance={9}
-          color="#ffb353"
+          color="#ffbd73"
         />
       ))}
+      <directionalLight
+        position={[5, 7, -11]}
+        color="#a9cdff"
+        intensity={0.77}
+      />
       <primitive object={model} />
+      <Contacts spots={spots} />
+      {p.quality > 0 && <Glow lights={lights} />}
       {coords.map(([x, z], i) => (
         <group key={i} position={[x, 0.1, z]}>
           <mesh
-            position={[0, 0.02, 0]}
+            position={[0, 0.081, 0]}
+            onPointerOver={() => hover(i)}
+            onPointerOut={() => hover(-1)}
             onClick={(e) => {
               if (e.delta < 5) {
                 e.stopPropagation();
@@ -483,11 +310,20 @@ function Stage(p: Props) {
               }
             }}
           >
-            <boxGeometry args={[5.9, 0.12, 5.9]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            <boxGeometry args={[5.9, 0.01, 5.9]} />
+            <meshBasicMaterial
+              color="#ffdf85"
+              transparent
+              opacity={over === i && !p.landing ? 0.105 : 0}
+              depthWrite={false}
+            />
           </mesh>
           {!p.landing && p.focus < 0 && (
-            <Html center position={[0, 0.25, 1.94]}>
+            <Html
+              center
+              zIndexRange={[4, 1]}
+              position={[0, 0.35, i === 4 ? -2.24 : 2.14]}
+            >
               <button className="marker" onClick={() => p.select(i)}>
                 {rooms[i]}
               </button>
@@ -498,7 +334,12 @@ function Stage(p: Props) {
       {p.team.map((i) => (
         <Person key={i} i={i} p={p} />
       ))}
-      <Html center position={[0, 0.74, 6.28]} style={{ pointerEvents: "none" }}>
+      <Html
+        center
+        zIndexRange={[2, 1]}
+        position={[0, 0.76, 6.44]}
+        style={{ pointerEvents: "none" }}
+      >
         <strong className="sign">TinyCorp</strong>
       </Html>
       <points ref={dust} visible={p.festive && p.quality > 0}>
@@ -538,6 +379,13 @@ class Boundary extends Component<
 }
 const supported = !!document.createElement("canvas").getContext("webgl2");
 export default function World(p: Props) {
+  if (!use(assets))
+    return (
+      <div className="model-error">
+        The 3D pack could not load.{" "}
+        <button onClick={() => location.reload()}>Retry</button>
+      </div>
+    );
   if (!supported) return <Software {...p} />;
   return (
     <Boundary p={p}>
@@ -545,7 +393,7 @@ export default function World(p: Props) {
         orthographic
         shadows={p.quality > 0}
         dpr={[1, [1, 1.4, 2][p.quality]]}
-        camera={{ position: [12, 21, 29], zoom: 24, near: 0.1, far: 140 }}
+        camera={{ position: [13, 26, 30], zoom: 24, near: 0.1, far: 140 }}
       >
         <Stage {...p} />
       </Canvas>
@@ -556,67 +404,77 @@ export default function World(p: Props) {
 // with an orthographic projection and a depth buffer, only when the view changes.
 function Software(p: Props) {
   const el = useRef<HTMLCanvasElement>(null!);
-  const scene = useMemo(() => build(p.festive), [p.festive]);
-  const yaw = useRef(0.41),
+  const {
+    world: model,
+    lights,
+    spots,
+  } = useMemo(() => build(p.festive, p.quality), [p.festive, p.quality]);
+  const yaw = useRef(0.412),
     magnify = useRef(1);
+  const distances = useRef<number[]>([]);
+  const last = useRef<{ x: number; z: number; k: number } | null>(null);
+  useEffect(() => {
+    yaw.current = 0.412;
+    magnify.current = 1;
+  }, [p.reset]);
   useEffect(() => {
     const canvas = el.current!,
-      ctx = canvas.getContext("2d")!;
-    const model = scene.clone();
-    function orb(
-      x: number,
-      y: number,
-      z: number,
-      w: number,
-      h: number,
-      d: number,
-      c: string,
-    ) {
-      const obj = new T.Mesh(
-        new T.SphereGeometry(0.5, 14, 10),
-        new T.MeshBasicMaterial({ color: c }),
-      );
-      obj.scale.set(w, h, d);
-      obj.position.set(x, y, z);
-      obj.updateMatrix();
-      model.add(obj);
-    }
+      ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    const actors: T.Mesh[] = [];
     const people = p.team.map((i) => {
-      const [x, z] =
+      const [x, z] = destination(p, i);
+      const { root, head, limbs } = character(i, p.colors[i]);
+      const path = route(i),
+        total = lengthOf(path);
+      distances.current[i] ??= 0;
+      root.position.set(x, floor, z);
+      root.rotation.y =
         p.meeting && i < 6
-          ? [((i % 3) - 1) * 1.17, i < 3 ? -1.24 : -4.1]
-          : seats[i];
-      const skin = ["#ffbc91", "#ce8963", "#ae6744", "#ffdabb"][i % 4],
-        hair = ["#6e3727", "#322423", "#272333", "#9d4d2d"][i % 4];
-      orb(x, 1, z, 0.7, 0.98, 0.6, p.colors[i]);
-      orb(x, 1.72, z, 1, 1, 0.96, skin);
-      orb(x, 1.96, z - 0.1, 1.07, 0.71, 1, hair);
-      if (i % 3 === 0) orb(x + 0.27, 2.22, z - 0.17, 0.5, 0.5, 0.5, hair);
-      for (let s of [-1, 1]) {
-        orb(x + s * 0.16, 0.51, z, 0.29, 0.61, 0.34, ink);
-        orb(x + s * 0.385, 0.98, z, 0.23, 0.59, 0.24, p.colors[i]);
-        orb(x + s * 0.18, 1.72, z + 0.44, 0.1, 0.16, 0.09, ink);
-        orb(x + s * 0.28, 1.59, z + 0.37, 0.14, 0.08, 0.09, "#df7662");
-      }
-      return { x, z, i };
+          ? z < -3
+            ? 0
+            : Math.PI
+          : p.active.includes(i)
+            ? Math.PI - 0.28
+            : 0.37 + Math.sin(i * 2) * 0.42;
+      if (p.active.includes(i))
+        limbs.forEach(({ arm }) => (arm.rotation.x = -1.23));
+      root.updateMatrixWorld(true);
+      root.traverse((child) => {
+        if (child instanceof T.Mesh) actors.push(child);
+      });
+      return { x, z, i, root, limbs, head, path, total, walk: 0, work: 0 };
     });
     const targets: { x: number; y: number; id: number }[] = [];
-    let frame = 0;
+    let frame = 0,
+      animate = 0,
+      previous = performance.now(),
+      dragging = false;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let projected = 0;
+    const badges: { x: number; y: number; id: number }[] = [];
+
     function paint() {
+      cancelAnimationFrame(animate);
       targets.length = 0;
-      const w = (canvas.width = Math.round(canvas.clientWidth * 1.45)),
-        h = (canvas.height = Math.round(canvas.clientHeight * 1.45));
+      const ratio = dragging
+        ? 0.69
+        : Math.min(
+            [0.9, 1.25, 1.65][p.quality],
+            2000 / canvas.clientWidth,
+            1470 / canvas.clientHeight,
+          );
+      const w = (canvas.width = Math.round(canvas.clientWidth * ratio)),
+        h = (canvas.height = Math.round(canvas.clientHeight * ratio));
       if (!w || !h) return;
       const zoom =
-        Math.min(w / (p.landing ? 29 : 34), h / 24) *
-        (p.focus >= 0 ? 2.3 : 1) *
-        magnify.current;
-      const [cx, cz] =
-        p.focus < 0
-          ? [0, 0]
-          : p.focus < 6
-            ? coords[p.focus]
-            : seats[p.focus - 6];
+        Math.min(
+          w / (p.focus >= 0 ? (p.focus < 6 ? 14 : 9) : p.landing ? 32 : 35),
+          h / (p.focus >= 0 ? (p.focus < 6 ? 10 : 7) : 25),
+        ) * magnify.current;
+      projected = zoom;
+      const [cx, cz] = aim(p);
+      const prev = last.current;
+      last.current = { x: cx, z: cz, k: zoom };
       const cam = new T.OrthographicCamera(
         -w / 2 / zoom,
         w / 2 / zoom,
@@ -627,15 +485,16 @@ function Software(p: Props) {
       );
       cam.position.set(
         cx + 30 * Math.sin(yaw.current),
-        24,
+        26,
         cz + 30 * Math.cos(yaw.current),
       );
-      cam.lookAt(cx, 0.75, cz);
+      cam.lookAt(cx, p.focus >= 0 ? 1.1 : 1.05, cz);
       cam.updateMatrixWorld();
       const view = new T.Matrix4()
         .makeScale(zoom, -zoom, 1)
         .multiply(cam.matrixWorldInverse);
-      view.elements[12] += w / 2;
+      view.elements[12] +=
+        w * (p.focus >= 0 && canvas.clientWidth > 760 ? 0.411 : 0.5);
       view.elements[13] += h / 2;
       const img = ctx.createImageData(w, h),
         out = new Uint32Array(img.data.buffer),
@@ -651,115 +510,349 @@ function Software(p: Props) {
       function shade(n: number) {
         return Math.min(255, Math.round(n));
       }
-      for (const child of model.children) {
-        const obj = child as T.InstancedMesh,
-          geo = obj.geometry,
-          idx = geo.index?.array,
-          pos = geo.attributes.position;
-        for (let j = 0; j < (obj.count ?? 1); j++) {
-          if (obj.isInstancedMesh) {
-            obj.getMatrixAt(j, mat);
-            obj.getColorAt(j, color);
-          } else {
-            mat.copy(obj.matrix);
-            color.copy((obj.material as T.MeshBasicMaterial).color);
-          }
-          mat.premultiply(view);
-          color.convertLinearToSRGB();
-          for (let q = 0; q < (idx?.length || pos.count); q += 3) {
-            a.fromBufferAttribute(pos, idx?.[q] ?? q).applyMatrix4(mat);
-            b.fromBufferAttribute(pos, idx?.[q + 1] ?? q + 1).applyMatrix4(mat);
-            c.fromBufferAttribute(pos, idx?.[q + 2] ?? q + 2).applyMatrix4(mat);
-            const dx = b.x - a.x,
-              dy = b.y - a.y,
-              ex = c.x - a.x,
-              ey = c.y - a.y,
-              det = dx * ey - ex * dy;
-            if (det >= -0.0001) continue;
-            const normal = u
-              .subVectors(c, a)
-              .cross(v.subVectors(b, a))
-              .normalize();
-            const sun = Math.max(0, normal.dot(light)),
-              lit =
-                (obj.material as T.MeshBasicMaterial).isMeshBasicMaterial &&
-                obj.isInstancedMesh;
-            const l = lit ? 1.24 : 0.69 + sun * 0.42;
-            const col =
-              0xff000000 |
-              shade(color.r * 266 * l) |
-              (shade(color.g * 253 * l) << 8) |
-              (shade(color.b * 244 * l) << 16);
-            const x0 = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x))),
-              x1 = Math.min(w - 1, Math.max(a.x, b.x, c.x)),
-              y1 = Math.min(h - 1, Math.max(a.y, b.y, c.y));
-            for (
-              let y = Math.max(0, Math.ceil(Math.min(a.y, b.y, c.y)));
-              y <= y1;
-              y++
-            ) {
-              for (let x = x0; x <= x1; x++) {
-                const s = ((x - a.x) * ey - (y - a.y) * ex) / det,
-                  t = (dx * (y - a.y) - dy * (x - a.x)) / det;
-                if (s < 0 || t < 0 || s + t > 1) continue;
-                let z = a.z + s * (b.z - a.z) + t * (c.z - a.z),
-                  k = y * w + x;
-                if (z > depth[k]) {
-                  depth[k] = z;
-                  out[k] = col;
+      const base = new T.Color(),
+        tint = new T.Color();
+      function raster(objects: T.Object3D[]) {
+        for (const child of objects) {
+          const obj = child as T.InstancedMesh,
+            geo = obj.geometry,
+            idx = geo.index?.array,
+            pos = geo.attributes.position;
+          for (let j = 0; j < (obj.count ?? 1); j++) {
+            if (obj.isInstancedMesh) {
+              obj.getMatrixAt(j, mat);
+              obj.getColorAt(j, color);
+            } else {
+              mat.copy(obj.matrixWorld);
+              color.copy((obj.material as T.MeshBasicMaterial).color);
+            }
+
+            const outdoors =
+              ["Alpine"].includes(obj.name) ||
+              Math.abs(mat.elements[12]) > 9.3 ||
+              Math.abs(mat.elements[14]) > 6.44 ||
+              mat.elements[13] < -0.2;
+            mat.premultiply(view);
+            // Reject offscreen instances before projecting their triangles.
+            if (!geo.boundingSphere) geo.computeBoundingSphere();
+            const bounds = geo.boundingSphere!;
+            const radius = bounds.radius * mat.getMaxScaleOnAxis();
+            a.copy(bounds.center).applyMatrix4(mat);
+            if (
+              a.x + radius < 0 ||
+              a.y + radius < 0 ||
+              a.x - radius > w ||
+              a.y - radius > h
+            )
+              continue;
+
+            base.copy(color);
+            color.convertLinearToSRGB();
+            const rgb = geo.attributes.color;
+            for (let q = 0; q < (idx?.length || pos.count); q += 3) {
+              a.fromBufferAttribute(pos, idx?.[q] ?? q).applyMatrix4(mat);
+              b.fromBufferAttribute(pos, idx?.[q + 1] ?? q + 1).applyMatrix4(
+                mat,
+              );
+              c.fromBufferAttribute(pos, idx?.[q + 2] ?? q + 2).applyMatrix4(
+                mat,
+              );
+              const dx = b.x - a.x,
+                dy = b.y - a.y,
+                ex = c.x - a.x,
+                ey = c.y - a.y,
+                det = dx * ey - ex * dy;
+              if (det >= -0.0001) continue;
+              const normal = u
+                .subVectors(c, a)
+                .cross(v.subVectors(b, a))
+                .normalize();
+              if (rgb)
+                color
+                  .copy(base)
+                  .multiply(tint.fromBufferAttribute(rgb, idx?.[q] ?? q))
+                  .convertLinearToSRGB();
+              const sun = Math.max(0, normal.dot(light)),
+                lit = obj.name === "light";
+              const l = lit ? 1.36 : (outdoors ? 0.63 : 0.645) + sun * 0.435;
+              const col =
+                0xff000000 |
+                shade(color.r * (outdoors ? 206 : 265) * l) |
+                (shade(color.g * (outdoors ? 234 : 249) * l) << 8) |
+                (shade(color.b * (outdoors ? 265 : 235) * l) << 16);
+              const x0 = Math.max(0, Math.ceil(Math.min(a.x, b.x, c.x))),
+                x1 = Math.min(w - 1, Math.max(a.x, b.x, c.x)),
+                y1 = Math.min(h - 1, Math.max(a.y, b.y, c.y));
+              for (
+                let y = Math.max(0, Math.ceil(Math.min(a.y, b.y, c.y)));
+                y <= y1;
+                y++
+              ) {
+                for (let x = x0; x <= x1; x++) {
+                  const s = ((x - a.x) * ey - (y - a.y) * ex) / det,
+                    t = (dx * (y - a.y) - dy * (x - a.x)) / det;
+                  if (s < 0 || t < 0 || s + t > 1) continue;
+                  let z = a.z + s * (b.z - a.z) + t * (c.z - a.z),
+                    k = y * w + x;
+                  if (z > depth[k]) {
+                    if (obj.name === "glass") {
+                      const b = k * 4;
+                      img.data[b] = img.data[b] * 0.73 + 41;
+                      img.data[b + 1] = img.data[b + 1] * 0.73 + 58;
+                      img.data[b + 2] = img.data[b + 2] * 0.73 + 65;
+                      continue;
+                    }
+                    depth[k] = z;
+                    out[k] = col;
+                  }
                 }
               }
             }
           }
         }
       }
+      raster([
+        ...model.children.filter((o) => o.name !== "glass"),
+        ...model.children.filter((o) => o.name === "glass"),
+      ]);
       // Screen-space contact shading
-      const r = Math.max(2, Math.floor(zoom * 0.13));
+      const r = Math.max(2, Math.floor(zoom * 0.1));
+      const offsets = [
+        r,
+        -r,
+        r * w,
+        -r * w,
+        2 * r,
+        -2 * r,
+        2 * r * w,
+        -2 * r * w,
+      ];
       for (let k = w * r; k < out.length - w * r; k++)
         if (out[k]) {
           let occlusion = 0;
-          for (const offset of [
-            r,
-            -r,
-            r * w,
-            -r * w,
-            2 * r,
-            -2 * r,
-            2 * r * w,
-            -2 * r * w,
-          ])
+          for (const offset of offsets)
             if (depth[k + offset] - depth[k] > 0.38) occlusion++;
           if (occlusion)
             for (let n = 0; n < 3; n++)
-              img.data[k * 4 + n] *= 1 - occlusion * 0.063;
+              img.data[k * 4 + n] *= 1 - occlusion * 0.042;
+        }
+      // Ground contact and pools of lamplight, evaluated only on floor pixels.
+      const inv = view.clone().invert().elements;
+      const masks = new Uint8Array(512 * 384);
+      for (const [x, z, dx, dz] of spots) {
+        const u = 256 + x * 26,
+          v = 192 + z * 26;
+        for (let j = Math.floor(v - dz * 21); j < v + dz * 21; j++)
+          for (let i = Math.floor(u - dx * 21); i < u + dx * 21; i++) {
+            const f = Math.max(
+              0,
+              1 - Math.hypot((u - i) / dx, (v - j) / dz) / 21,
+            );
+            masks[j * 512 + i] = Math.min(
+              158,
+              masks[j * 512 + i] + 174 * f * f,
+            );
+          }
+      }
+      for (let j = 0; j < h; j++)
+        for (let i = 0; i < w; i++) {
+          const k = j * w + i,
+            d = depth[k];
+          if (!Number.isFinite(d)) continue;
+          const y = i * inv[1] + j * inv[5] + d * inv[9] + inv[13];
+          if (y < 0.149 || y > 0.171) continue;
+          const x = i * inv[0] + j * inv[4] + d * inv[8] + inv[12],
+            z = i * inv[2] + j * inv[6] + d * inv[10] + inv[14];
+          const f =
+            1 -
+            (masks[Math.floor(z * 26 + 192) * 512 + Math.floor(x * 26 + 256)] ||
+              0) /
+              255;
+          img.data[k * 4] *= f;
+          img.data[k * 4 + 1] *= f;
+          img.data[k * 4 + 2] *= f;
         }
       ctx.putImageData(img, 0, 0);
       const point = (x: number, y: number, z: number) =>
         new T.Vector3(x, y, z).applyMatrix4(view);
+      if (p.quality > 0) {
+        ctx.globalCompositeOperation = "lighter";
+        for (const light of lights) {
+          const v = light.clone().applyMatrix4(view);
+          if (
+            v.x < 0 ||
+            v.y < 0 ||
+            v.x >= w ||
+            v.y >= h ||
+            depth[Math.floor(v.y) * w + Math.floor(v.x)] > v.z + 0.19
+          )
+            continue;
+          let r = 0.39 * zoom;
+          const grad = ctx.createRadialGradient(v.x, v.y, 0, v.x, v.y, r);
+          grad.addColorStop(0, "#ffac3980");
+          grad.addColorStop(0.29, "#ff8b1f24");
+          grad.addColorStop(1, "#ff902000");
+          ctx.fillStyle = grad;
+          ctx.fillRect(v.x - r, v.y - r, 2 * r, 2 * r);
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+      if (
+        prev &&
+        (prev.x !== cx || prev.z !== cz) &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        const old = point(prev.x, 1, prev.z),
+          scale = prev.k / zoom;
+        const dx = ((w / 2 - old.x) * scale) / ratio,
+          dy = ((h / 2 - old.y) * scale) / ratio;
+        canvas.animate(
+          [
+            {
+              transform:
+                "translate(" + dx + "px," + dy + "px) scale(" + scale + ")",
+            },
+            { transform: "none" },
+          ],
+          { duration: 440, easing: "cubic-bezier(.2,.8,.3,1)" },
+        );
+      }
       function label(x: number, y: number, z: number, s: string, size: number) {
         const pos = point(x, y, z);
         ctx.textAlign = "center";
-        ctx.font = "bold " + size + "px sans-serif";
+        ctx.font = "600 " + size + "px DM Sans,sans-serif";
         let width = ctx.measureText(s).width + 18;
-        ctx.fillStyle = "#10332cef";
+        ctx.fillStyle = "#0c242def";
         ctx.beginPath();
-        ctx.roundRect(pos.x - width / 2, pos.y - size, width, size * 1.55, 8);
+        ctx.roundRect(pos.x - width / 2, pos.y - size, width, size * 1.55, 16);
         ctx.fill();
         ctx.fillStyle = "#ffdf9d";
         ctx.fillText(s, pos.x, pos.y + size * 0.1);
       }
-      label(0, 0.74, 6.25, "TinyCorp", Math.max(13, zoom * 0.46));
-      if (!p.landing) {
-        coords.forEach(([x, z], i) => {
-          targets.push({ ...point(x, 0.3, z), id: i });
-          if (p.focus < 0) label(x, 0.32, z + 1.98, rooms[i], 16);
-        });
-        people.forEach(({ x, z, i }) => {
-          targets.unshift({ ...point(x, 1.5, z), id: i + 6 });
-          if (p.active.includes(i) || p.focus === i + 6)
-            label(x, 2.7, z, p.labels[i], 17);
-        });
+      // Keep the opaque room and its depth buffer for animated foreground passes.
+      const still = ctx.getImageData(0, 0, w, h),
+        staticDepth = depth.slice();
+      function pose(now: number) {
+        const dt = Math.min(0.16, (now - previous) * 0.001);
+        previous = now;
+        targets.length = 0;
+        badges.length = 0;
+        depth.set(staticDepth);
+        img.data.set(still.data);
+        let moving = false;
+        for (const person of people) {
+          const { root, head, limbs, i, path, total } = person;
+          const dest = p.meeting ? total : 0,
+            old = distances.current[i],
+            t = now * 0.001 + i;
+          const distance = reduced
+            ? dest
+            : old +
+              Math.sign(dest - old) * Math.min(dt * 2.46, Math.abs(dest - old));
+          distances.current[i] = distance;
+          const [x, z] = along(path, distance),
+            [u, v] = along(path, old);
+          person.x = x;
+          person.z = z;
+          const walking = old !== distance,
+            active = p.active.includes(i);
+          const facing = walking
+            ? Math.atan2(x - u, z - v)
+            : p.meeting && i < 6
+              ? z < -3
+                ? 0
+                : Math.PI
+              : active
+                ? Math.PI - 0.28
+                : 0.37 + Math.sin(i * 2) * 0.42;
+          const diff = facing - root.rotation.y;
+          root.rotation.y +=
+            Math.atan2(Math.sin(diff), Math.cos(diff)) *
+            (1 - Math.exp(-dt * 11));
+          person.walk = T.MathUtils.damp(person.walk, walking ? 1 : 0, 13, dt);
+          person.work = T.MathUtils.damp(
+            person.work,
+            active && !walking ? 1 : 0,
+            10,
+            dt,
+          );
+          const stride = person.walk * Math.sin(t * 10),
+            work = person.work;
+          moving ||=
+            walking ||
+            person.walk > 0.015 ||
+            Math.abs(work - Number(active)) > 0.015;
+          root.position.set(x, floor + 0.05 * Math.abs(stride), z);
+          head.rotation.y =
+            p.paused || reduced ? 0 : 0.156 * Math.sin(t * 1.27);
+          head.rotation.x = 0.11 * work;
+          for (const { arm, leg, s } of limbs) {
+            leg.rotation.x = s * stride * 0.62;
+            arm.rotation.x =
+              -s * stride * 0.54 -
+              work *
+                (1.27 +
+                  (p.paused || reduced ? 0 : 0.14 * s * Math.sin(t * 12)));
+            arm.rotation.z = s * (0.085 + 0.081 * work);
+          }
+          root.updateMatrixWorld(true);
+          const pt = point(x, 0.17, z);
+          for (
+            let j = Math.max(0, Math.floor(pt.y - zoom * 0.32));
+            j < Math.min(h, pt.y + zoom * 0.32);
+            j++
+          )
+            for (
+              let k = Math.max(0, Math.floor(pt.x - zoom * 0.52));
+              k < Math.min(w, pt.x + zoom * 0.52);
+              k++
+            ) {
+              const idx = j * w + k,
+                f =
+                  1 -
+                  0.45 *
+                    Math.max(
+                      0,
+                      1 -
+                        Math.hypot((pt.x - k) * 1.94, (pt.y - j) * 3.11) / zoom,
+                    );
+              if (Math.abs(depth[idx] - pt.z) < 0.39)
+                for (let channel = 0; channel < 3; channel++)
+                  img.data[idx * 4 + channel] *= f;
+            }
+        }
+        raster(actors);
+        ctx.putImageData(img, 0, 0);
+        label(0, 0.74, 6.25, "TinyCorp", Math.max(13, zoom * 0.46));
+        if (!p.landing) {
+          coords.forEach(([x, z], i) => {
+            targets.push({ ...point(x, 0.3, z), id: i });
+            if (p.focus < 0) {
+              const markerZ = z + (i === 4 ? -2.24 : 2.14);
+              badges.push({ ...point(x, 0.37, markerZ), id: i });
+              label(x, 0.37, markerZ, rooms[i], ratio * 11.5);
+            }
+          });
+          people.forEach(({ x, z, i }) => {
+            targets.unshift({ ...point(x, 1.5, z), id: i + 6 });
+            if (p.active.includes(i) || p.focus === i + 6)
+              label(x, 2.65, z, "●  " + p.labels[i], ratio * 13);
+          });
+        }
+        if (
+          !dragging &&
+          !reduced &&
+          (moving || (!p.paused && p.quality > 0 && p.active.length > 0))
+        ) {
+          const interval = moving ? 70 : 115;
+          function tick(ms: number) {
+            if (ms - previous >= interval) pose(ms);
+            else animate = requestAnimationFrame(tick);
+          }
+          animate = requestAnimationFrame(tick);
+        }
       }
+      pose(performance.now());
     }
     function draw() {
       cancelAnimationFrame(frame);
@@ -775,22 +868,62 @@ function Software(p: Props) {
       canvas.setPointerCapture(e.pointerId);
     };
     canvas.onpointermove = (e) => {
-      if (canvas.hasPointerCapture(e.pointerId)) {
+      if (
+        canvas.hasPointerCapture(e.pointerId) &&
+        Math.abs(start - e.clientX) > 4
+      ) {
+        dragging = true;
         yaw.current = base + (start - e.clientX) * 0.007;
         draw();
       }
     };
+    canvas.onpointercancel = () => {
+      dragging = false;
+      draw();
+    };
     canvas.onpointerup = (e) => {
-      if (Math.abs(start - e.clientX) > 5) return;
+      if (dragging) {
+        dragging = false;
+        draw();
+      }
+      if (Math.abs(start - e.clientX) > 5 || p.landing) return;
       const rect = canvas.getBoundingClientRect(),
         x = ((e.clientX - rect.x) * canvas.width) / rect.width,
         y = ((e.clientY - rect.y) * canvas.height) / rect.height;
       const dist = (t: (typeof targets)[number]) =>
         Math.hypot(t.x - x, t.y - y);
       const hit =
-        targets.find((t) => t.id >= 6 && dist(t) < canvas.width * 0.028) ||
-        targets.filter((t) => t.id < 6).sort((a, b) => dist(a) - dist(b))[0];
+        badges.find(
+          (t) => dist(t) < (31 * canvas.width) / canvas.clientWidth,
+        ) ||
+        targets.find((t) => t.id >= 6 && dist(t) < projected * 0.73) ||
+        targets
+          .filter((t) => t.id < 6)
+          .sort((a, b) => dist(a) - dist(b))
+          .find((t) => dist(t) < 4.1 * projected);
       if (hit) p.select(hit.id);
+    };
+    const hint = canvas.nextElementSibling as HTMLElement;
+    hint.hidden = true;
+    canvas.onmouseleave = () => (hint.hidden = true);
+    canvas.onmousemove = (e) => {
+      if (p.landing) return;
+      const t = targets.find(
+        (v) =>
+          v.id >= 6 &&
+          Math.hypot(
+            v.x - (e.offsetX * canvas.width) / canvas.clientWidth,
+            v.y - (e.offsetY * canvas.height) / canvas.clientHeight,
+          ) <
+            projected * 0.73,
+      );
+      canvas.style.cursor = t ? "pointer" : "grab";
+      hint.hidden = !t;
+      if (t) {
+        hint.textContent = "●  " + p.labels[t.id - 6];
+        hint.style.left = e.offsetX + "px";
+        hint.style.top = e.offsetY - 49 + "px";
+      }
     };
     canvas.onwheel = (e) => {
       e.preventDefault();
@@ -803,10 +936,17 @@ function Software(p: Props) {
     };
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(animate);
+      actors.forEach((m) => (m.material as T.Material).dispose());
       cancelAnimationFrame(frame);
     };
   }, [
-    scene,
+    model,
+    lights,
+    spots,
+    p.reset,
+    p.quality,
+    p.paused,
     p.focus,
     p.landing,
     p.meeting,
@@ -816,14 +956,17 @@ function Software(p: Props) {
     p.labels.join(),
   ]);
   return (
-    <canvas
-      ref={el}
-      style={{
-        width: "100%",
-        height: "100%",
-        touchAction: "none",
-        cursor: "grab",
-      }}
-    />
+    <>
+      <canvas
+        ref={el}
+        style={{
+          width: "100%",
+          height: "100%",
+          touchAction: "none",
+          cursor: "grab",
+        }}
+      />
+      <span hidden className="hover-name" />
+    </>
   );
 }
