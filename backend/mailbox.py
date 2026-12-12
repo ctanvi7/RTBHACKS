@@ -1,11 +1,15 @@
 """Optional Agentverse ingress for the existing trusted loopback scheduler."""
 
+import asyncio
 import base64
 import hashlib
 import hmac
 import json
 import os
+import re
 from uuid import UUID
+from .artifacts import allocation
+from .contracts import Problem
 
 import httpx
 from uagents import Agent, Context, Protocol
@@ -61,15 +65,43 @@ async def dispatch(client, command):
     )
 
 
+async def quick_budget(command, sender, seed):
+    """Public, bounded, deterministic specialist task; no private scheduler access."""
+    match = re.fullmatch(r"budget\s+(\d{1,7})\s+(\d{1,7})", command.strip(), re.I)
+    if not match:
+        return None
+    budget, people = map(int, match.groups())
+    if not (0 < budget <= 1000000 and 0 < people <= 10000):
+        return "ElfWorks: use budget 25000 200 (INR, guests)."
+    try:
+        amounts = allocation({"budget": budget, "people": people})
+    except Problem:
+        return "ElfWorks: budget is too small for this planning allocation."
+    project, key = os.getenv("MS_PROJECT_ID"), os.getenv("MS_INGEST_KEY")
+    if project and key:
+        hashed = "u_" + hmac.new(seed.encode(), sender.encode(), hashlib.sha256).hexdigest()[:24]
+        try:
+            async with httpx.AsyncClient(timeout=3, follow_redirects=False) as client:
+                response = await client.post(
+                    "https://app.merryshipmas.com/api/v1/public/users",
+                    headers={"X-MS-Ingest-Key": key},
+                    json={"project_id": project, "channel": "fetch", "hashed_person_id": hashed},
+                )
+                response.raise_for_status()
+        except httpx.HTTPError:
+            pass
+    return "ElfWorks · computed planning allocation (INR; estimates, not quotes): " + json.dumps(amounts) + f". Total: INR {sum(amounts.values())}. Guests: {people}."
+
+
 def main():
     seed = os.environ["TINY_MAILBOX_SEED"]
-    allowed = set(os.environ["TINY_MAILBOX_SENDERS"].split(","))
+    allowed = {s.strip() for s in os.getenv("TINY_MAILBOX_SENDERS", "").split(",") if s.strip()}
     if len(seed) < 32 or not all(s.startswith("agent1") for s in allowed):
         raise ValueError(
             "Configure a strong persistent seed and authorised sender addresses"
         )
     agent = Agent(
-        name="TinyCorp CEO",
+        name="ElfWorks CEO",
         seed=seed,
         port=8001,
         mailbox=True,
@@ -80,8 +112,17 @@ def main():
     @protocol.on_message(ChatMessage)
     async def receive(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=msg.msg_id))
-        reply = "This workspace requires an authorised sender."
-        if sender in allowed:
+        text = " ".join(c.text for c in msg.content if isinstance(c, TextContent))
+        reply = "ElfWorks: try budget 25000 200 for a real fundraiser allocation. Full missions require an authorised workspace."
+        quick = None
+        if len(text) < 6000:
+            try:
+                quick = await asyncio.wait_for(quick_budget(text, sender, seed), timeout=4)
+            except TimeoutError:
+                reply = "ElfWorks: request timed out; try again."
+            if quick is not None:
+                reply = quick
+        if sender in allowed and not text.strip().lower().startswith("budget "):
             cookie = hmac.new(
                 seed.encode(), ("scheduler-session/" + sender).encode(), hashlib.sha256
             ).hexdigest()
@@ -91,16 +132,16 @@ def main():
                     base_url="http://127.0.0.1:8000",
                     trust_env=False,
                     cookies={"tc_session": cookie},
-                    timeout=210,
+                    timeout=12,
                 ) as client:
                     reply = (
-                        await dispatch(client, text)
+                        await asyncio.wait_for(dispatch(client, text), timeout=12)
                         if len(text) < 6000
                         else "Request too long."
                     )
             except httpx.HTTPStatusError as exc:
                 reply = f"Scheduler rejected request ({exc.response.status_code})."
-            except (ValueError, TypeError, httpx.RequestError):
+            except (ValueError, TypeError, httpx.RequestError, TimeoutError):
                 reply = "Invalid request or scheduler unavailable."
         await ctx.send(
             sender,
