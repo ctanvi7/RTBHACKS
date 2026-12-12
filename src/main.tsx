@@ -658,6 +658,9 @@ function App() {
               >
                 <Play size={16} /> Explore demo
               </button>
+              {import.meta.env.VITE_LIVE_OFFICE_URL && !server && (
+                <a href={import.meta.env.VITE_LIVE_OFFICE_URL}>Open live agent workspace <ArrowRight size={16} /></a>
+              )}
             </div>
           </section>
           <footer>
@@ -686,7 +689,7 @@ function App() {
                 <small>
                   {m?.live
                     ? m.mode === "openai"
-                      ? "OPENAI · SERVER"
+                      ? "AI · SERVER"
                       : m.mode === "tools"
                         ? "LOCAL TOOLS"
                         : "LEGACY SERVER"
@@ -887,7 +890,7 @@ function App() {
                       </option>
                     )}
                     {api && (
-                      <option value="openai">OpenAI · Fetch.ai agents</option>
+                      <option value="openai">AI provider · Fetch.ai agents</option>
                     )}
                   </select>
                 </label>
@@ -898,7 +901,7 @@ function App() {
                       ? category !== "event"
                         ? "Research uses Wikipedia. The local team builds downloadable project files."
                         : "Campus fundraiser tools use a curated catalogue and estimated costs. No live web search or language model."
-                      : "Planning and approved execution send your brief and company notes to OpenAI. Charges may apply."}
+                      : "Planning and approved execution send your brief and company notes to the configured AI provider. Charges may apply."}
                 </p>
                 {live && (
                   <label>
@@ -1215,7 +1218,7 @@ function App() {
                   {api
                     ? "Live server available"
                     : server
-                      ? "Local tools available · OpenAI unavailable"
+                      ? "Local tools available · AI provider unavailable"
                       : "Demo only · server unavailable"}
                 </p>
               </>
