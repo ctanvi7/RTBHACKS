@@ -25,7 +25,7 @@ python -m uvicorn backend.local:app --host 127.0.0.1 --port 8000
 
 On Windows use .venv\Scripts\activate in Command Prompt. Open http://127.0.0.1:8000, choose Explore demo to open the example brief, then switch Execution mode to Local tools before reviewing the plan. Six local Fetch.ai uAgents execute deterministic campus planning tools. Review the proposed plan before approving. Use Replay to download the audit and Deliverables for verified files.
 
-For optional OpenAI planning, role guidance and review, set OPENAI_API_KEY and OPENAI_MODEL on the server before starting it. Select the OpenAI option explicitly. Planning and execution can incur charges. TINY_AGENT_SEED optionally maintains stable local identities. Keep all secrets outside the frontend and git.
+For optional Gemini planning, role guidance and review, set GEMINI_API_KEY and GEMINI_MODEL on the server before starting it (use an active model ID from AI Studio). Alternatively configure OPENAI_API_KEY and OPENAI_MODEL. Gemini takes precedence when both Gemini variables are set. Select AI provider in the execution mode. The legacy wire value is openai. Run python -m backend.doctor --probe gemini --allow-cost to test structured inference. Planning and execution can incur charges. TINY_AGENT_SEED optionally maintains stable local identities. Keep all secrets outside the frontend and git.
 
 The anonymous owner cookie and SQLite database are for trusted loopback use. Do not expose the API publicly. The hosted static demo cannot run Python.
 

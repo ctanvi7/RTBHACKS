@@ -14,6 +14,7 @@ def checks():
     return {
         "python_3_12_or_newer": sys.version_info >= (3, 12),
         "frontend_built": Path("dist/index.html").is_file(),
+        "gemini_configured": present("GEMINI_API_KEY") and present("GEMINI_MODEL"),
         "openai_configured": present("OPENAI_API_KEY") and present("OPENAI_MODEL"),
         "luxor_enabled": os.getenv("TINY_LUXOR_ENABLED") == "1",
         "luxor_key_configured": present("LUXOR_API_KEY"),
@@ -25,7 +26,13 @@ def checks():
     }
 
 async def probe(provider):
-    if provider == "openai":
+    if provider == "gemini":
+        from backend.gemini import generate_json
+        from backend.contracts import Advice
+        if not checks()["gemini_configured"]:
+            raise RuntimeError("Gemini configuration missing")
+        await generate_json(Advice, "Suggest one fundraiser activity.", "Return a JSON object with a text field.")
+    elif provider == "openai":
         from backend.team import generate
         from backend.contracts import Advice
         if not checks()["openai_configured"]:
@@ -40,7 +47,7 @@ async def probe(provider):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--probe", choices=["openai", "luxor"])
+    parser.add_argument("--probe", choices=["gemini", "openai", "luxor"])
     parser.add_argument("--allow-cost", action="store_true")
     args = parser.parse_args()
     load_dotenv(override=False)
