@@ -452,7 +452,7 @@ def launch(key, team):
 @asynccontextmanager
 async def lifespan(app):
     Base.metadata.create_all(engine)
-    app.state.ai = bool(os.getenv("OPENAI_API_KEY") and os.getenv("OPENAI_MODEL"))
+    app.state.ai = bool((os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_MODEL")) or (os.getenv("OPENAI_API_KEY") and os.getenv("OPENAI_MODEL")))
     app.state.team = Team(secret=os.getenv("TINY_AGENT_SEED"))
     app.state.calls = deque()
     with Session(engine) as db:
@@ -530,7 +530,7 @@ async def remember(note: Note, req: Request):
 async def plan(brief: Brief, req: Request):
     user = owner(req)
     if brief.mode == "openai" and not app.state.ai:
-        raise HTTPException(503, "OpenAI credentials missing")
+        raise HTTPException(503, "AI provider credentials missing")
     now = monotonic()
     queue = app.state.calls
     while queue and queue[0] < now - 3600:
@@ -628,7 +628,7 @@ async def control(key: str, cmd: Command, req: Request):
             ):
                 raise HTTPException(409, "Missing required employees")
             if job.brief["mode"] == "openai" and not app.state.ai:
-                raise HTTPException(503, "OpenAI credentials missing")
+                raise HTTPException(503, "AI provider credentials missing")
             if job.state == "Approval":
                 record(
                     job,
@@ -840,7 +840,7 @@ async def changes(key: str, edit: Edit, req: Request):
         if not edit.apply:
             return dict(stale=stale, files=files)
         if brief["mode"] == "openai" and not app.state.ai:
-            raise HTTPException(503, "OpenAI credentials missing")
+            raise HTTPException(503, "AI provider credentials missing")
         if "versions" not in spec:
             spec = {
                 **spec,
