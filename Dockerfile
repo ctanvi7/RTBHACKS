@@ -16,4 +16,4 @@ COPY --from=ui /src/dist dist
 ENV DATABASE_URL=sqlite:////data/tinycorp.db
 USER tinycorp
 EXPOSE 8000
-CMD ["python","-m","uvicorn","backend.public:app","--host","0.0.0.0","--port","8000"]
+CMD ["python","-m","backend.serve"]
