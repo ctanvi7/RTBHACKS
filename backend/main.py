@@ -32,6 +32,19 @@ from .contracts import (
     utc,
 )
 from .team import Team
+from .contracts import FILES
+from .workflow import (
+    Decision,
+    Knowledge,
+    Edit,
+    context,
+    recall,
+    requirements,
+    request,
+    invalidate,
+    revise,
+    change_set,
+)
 
 
 class Base(DeclarativeBase):
@@ -52,6 +65,31 @@ class Brain(Base):
     owner: Mapped[str] = mapped_column(String(64), primary_key=True)
     notes: Mapped[str]
     version: Mapped[int]
+
+
+class Entry(Base):
+    __tablename__ = "approved_knowledge"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    owner: Mapped[str] = mapped_column(index=True)
+    data: Mapped[dict] = mapped_column(JSON)
+
+
+def entries(db, user):
+    return [
+        dict(**e.data, id=e.id)
+        for e in db.scalars(select(Entry).where(Entry.owner == user).order_by(Entry.id))
+    ]
+
+
+def approve(db, user, category, text, topic="", project=""):
+    db.add(
+        Entry(
+            owner=user,
+            data=dict(
+                category=category, text=text, topic=topic, project=project, at=utc()
+            ),
+        )
+    )
 
 
 class File(Base):
@@ -169,6 +207,16 @@ def snapshot(job):
         if e["kind"] in ("control", "error"):
             active.clear()
     return dict(
+        people=job.brief["people"],
+        budget=job.brief["budget"],
+        decision=spec.get("decision")
+        if job.state in ("Waiting", "Running", "Paused")
+        else None,
+        knowledge=spec.get("knowledge", []),
+        gaps=spec.get("gaps", []),
+        stale=spec.get("stale", []),
+        reviews=spec.get("reviews", []),
+        versions=spec.get("versions", []),
         key=job.key,
         mode=job.brief["mode"],
         state=job.state,
@@ -202,15 +250,6 @@ def retrieve(key, sha, name):
 
 def refs(spec):
     return {int(k): Artifact.model_validate(v) for k, v in spec["done"].items()}
-
-
-def invalidate(graph, targets):
-    stale = set(targets)
-    while True:
-        expanded = stale | {i for i, d in enumerate(graph) if set(d) & stale}
-        if stale == expanded:
-            return stale
-        stale = expanded
 
 
 def block(key, exc):
@@ -258,6 +297,16 @@ async def execute(key, team):
                     spec["release"] = {
                         name: keep(db, key, name, data) for name, data in files.items()
                     }
+                    spec["versions"] = [
+                        *spec.get("versions", []),
+                        dict(
+                            files=spec["release"],
+                            budget=brief["budget"],
+                            people=brief["people"],
+                            at=utc(),
+                        ),
+                    ]
+                    spec["stale"] = []
                     job.brief = {**brief, "run": spec}
                     job.state = "Delivered"
                     record(
@@ -269,13 +318,13 @@ async def execute(key, team):
                     db.commit()
                 return
             for i in sorted(ready(done, graph), key=lambda i: (i not in (3, 4), i)):
-                if i in tasks:
+                if i in tasks or (i == 3 and spec.get("decision")):
                     continue
                 if len(tasks) >= 2:
                     break
                 task = plan.tasks[i]
                 payload = dict(
-                    brief=brief,
+                    brief=context(brief, spec, i),
                     roster=spec["roster"],
                     plan=plan.summary,
                     assignment=task.model_dump(),
@@ -286,6 +335,17 @@ async def execute(key, team):
                     team.ask(key, i, payload, notify(key, i), read)
                 )
             if not tasks:
+                if spec.get("decision"):
+                    with Session(engine) as db:
+                        job = db.get(Project, key)
+                        job.state = "Waiting"
+                        record(
+                            job,
+                            "waiting",
+                            "Independent work finished. Awaiting founder choice.",
+                        )
+                        db.commit()
+                    return
                 raise Problem("scheduler_stalled")
             completed, _ = await asyncio.wait(
                 tasks.values(), return_when=asyncio.FIRST_COMPLETED
@@ -308,6 +368,15 @@ async def execute(key, team):
                     keep(db, key, artifact.name, raw)
                     if i == 5:
                         spec["review"] = artifact.summary
+                        spec["reviews"] = [
+                            *spec.get("reviews", []),
+                            dict(
+                                **artifact.data,
+                                sha=artifact.sha,
+                                at=utc(),
+                                attempt=spec["revisions"] + 1,
+                            ),
+                        ]
                     if i == 5 and artifact.data["issues"]:
                         issues = artifact.data["issues"]
                         invalid = invalidate(graph, [v["target"] for v in issues])
@@ -320,7 +389,7 @@ async def execute(key, team):
                             invalidated=sorted(invalid),
                             issues=issues,
                         )
-                        if spec["revisions"] >= 2 or brief["mode"] == "tools":
+                        if spec["revisions"] >= 2:
                             job.state = "Blocked"
                             record(
                                 job,
@@ -329,6 +398,7 @@ async def execute(key, team):
                                 code="qa_unresolved",
                             )
                         else:
+                            spec["stale"] = sorted(invalid)
                             spec["revisions"] += 1
                             spec["corrections"] = {}
                             for issue in issues:
@@ -338,6 +408,7 @@ async def execute(key, team):
                             for n in invalid:
                                 spec["done"].pop(str(n), None)
                     else:
+                        spec["stale"] = [n for n in spec.get("stale", []) if n != i]
                         spec["done"][str(i)] = artifact.model_dump()
                         record(
                             job,
@@ -468,6 +539,7 @@ async def plan(brief: Brief, req: Request):
         if memory and memory.notes != brief.notes:
             raise HTTPException(409, "Save Company Brain or refresh before planning")
         spec = dict(
+            knowledge=recall(data, entries(db, user)),
             done={},
             revisions=0,
             corrections={},
@@ -488,7 +560,7 @@ async def plan(brief: Brief, req: Request):
         db.commit()
     try:
         result = await app.state.team.ask(
-            key, 6, dict(brief=data), notify(key, 6), None
+            key, 6, dict(brief=context(data, spec, 6)), notify(key, 6), None
         )
     except Exception as exc:
         code = block(key, exc)
@@ -504,7 +576,9 @@ async def plan(brief: Brief, req: Request):
     with Session(engine) as db:
         job = load(key, db, user)
         spec["plan"] = result.model_dump()
-        spec["hash"] = digest(canonical([data, spec["plan"]]))
+        spec["gaps"] = requirements(result, brief.team, brief.goal)
+        spec["missing"] = [gap["role"] for gap in spec["gaps"]]
+        spec["hash"] = digest(canonical([data, spec["plan"], spec["knowledge"]]))
         job.brief = {**data, "run": spec}
         job.state = "Approval"
         record(
@@ -526,6 +600,7 @@ async def control(key: str, cmd: Command, req: Request):
         "Running": ["Paused", "Cancelled"],
         "Paused": ["Running", "Cancelled"],
         "Blocked": ["Cancelled"],
+        "Waiting": ["Cancelled"],
     }
     with Session(engine) as db:
         job = load(key, db, owner(req))
@@ -550,6 +625,16 @@ async def control(key: str, cmd: Command, req: Request):
                     roster=cmd.team,
                     actor_id=job.owner[:10],
                 )
+                if job.brief.get("review_brand"):
+                    decision = request(Plan.model_validate(spec["plan"]))
+                    spec = {**spec, "decision": decision}
+                    record(
+                        job,
+                        "decision_request",
+                        decision["question"],
+                        3,
+                        affected=decision["affected"],
+                    )
             spec = {**spec, "missing": [], "roster": cmd.team}
             job.brief = {**job.brief, "run": spec}
         job.state = cmd.state
@@ -589,11 +674,18 @@ async def audit(key: str, req: Request):
 
 
 @app.get("/api/v1/projects/{key}/files/{name}")
-async def download(key: str, name: str, req: Request):
+async def download(key: str, name: str, req: Request, version: int | None = None):
     with Session(engine) as db:
         job = load(key, db, owner(req))
         sha = job.brief["run"].get("release", {}).get(name)
-        if job.state != "Delivered" or not sha:
+        if version is not None:
+            versions = job.brief["run"].get("versions", [])
+            if not 1 <= version <= len(versions):
+                raise HTTPException(404)
+            sha = versions[version - 1]["files"].get(name)
+        elif job.state != "Delivered":
+            raise HTTPException(404)
+        if not sha:
             raise HTTPException(404)
     try:
         raw = retrieve(key, sha, name)
@@ -638,3 +730,132 @@ async def stream(key: str, req: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@app.get("/api/v1/knowledge")
+async def history(req: Request):
+    with Session(engine) as db:
+        return entries(db, owner(req))
+
+
+@app.post("/api/v1/knowledge")
+async def knowledge(item: Knowledge, req: Request):
+    user = owner(req)
+    with Session(engine) as db:
+        text = item.text
+        if item.category == "research":
+            job = load(item.project, db, user)
+            spec = job.brief["run"]
+            if job.state != "Delivered" or spec["done"]["5"]["data"]["issues"]:
+                raise HTTPException(409, "Research requires a passing review")
+            try:
+                evidence = json.loads(
+                    retrieve(job.key, spec["release"]["research.json"], "research.json")
+                )
+            except Problem:
+                raise HTTPException(409, "Research integrity failure") from None
+            text = (
+                ", ".join(r["activity"] for r in evidence["selected"])
+                + " · "
+                + evidence["source"]
+            )
+        elif (
+            not text
+            or item.project
+            or any(ord(c) < 32 and c not in "\n\r\t" for c in text)
+        ):
+            raise HTTPException(422, "Enter an approved guideline")
+        approve(db, user, item.category, text, item.topic, item.project)
+        db.commit()
+        return entries(db, user)
+
+
+@app.post("/api/v1/projects/{key}/decision")
+async def decide(key: str, decision: Decision, req: Request):
+    with Session(engine) as db:
+        job = load(key, db, owner(req))
+        spec = job.brief["run"]
+        if (
+            job.state not in ("Waiting", "Running", "Paused")
+            or not spec.get("decision")
+            or spec["hash"] != decision.plan_hash
+        ):
+            raise HTTPException(409, "Decision expired or already answered")
+        spec = {**spec, "decision": None, "palette": decision.choice}
+        job.brief = {**job.brief, "run": spec}
+        approve(db, job.owner, "decision", decision.choice, project=key)
+        record(
+            job,
+            "approved",
+            "Campaign identity · " + decision.choice,
+            plan_hash=spec["hash"],
+        )
+        if job.state == "Waiting":
+            job.state = "Running"
+        db.commit()
+        response = snapshot(job)
+    if response["state"] == "Running":
+        launch(key, app.state.team)
+    return response
+
+
+@app.post("/api/v1/projects/{key}/changes")
+async def changes(key: str, edit: Edit, req: Request):
+    with Session(engine) as db:
+        job = load(key, db, owner(req))
+        brief = dict(job.brief)
+        spec = brief.pop("run")
+        if job.state != "Delivered" or edit.plan_hash != spec["hash"]:
+            raise HTTPException(409, "Refresh the latest delivery before editing")
+        try:
+            revised, stale = change_set(brief, spec, edit)
+        except Problem as exc:
+            raise HTTPException(422, exc.code) from None
+        if not stale:
+            raise HTTPException(422, "Change the budget or attendance first")
+        files = [FILES[i] for i in stale] + [
+            "report.docx",
+            "manifest.json",
+            "bundle.zip",
+        ]
+        if not edit.apply:
+            return dict(stale=stale, files=files)
+        if brief["mode"] == "openai" and not app.state.ai:
+            raise HTTPException(503, "OpenAI credentials missing")
+        if "versions" not in spec:
+            spec = {
+                **spec,
+                "versions": [
+                    dict(
+                        files=spec["release"],
+                        people=brief["people"],
+                        budget=brief["budget"],
+                        at=job.log[-1]["time"],
+                    )
+                ],
+            }
+        spec = revise(revised, spec, stale)
+        job.brief = {**revised, "run": spec}
+        job.state = "Running"
+        info = (
+            f"Approved {edit.people} guests and ₹{edit.budget}. Rebuild "
+            + ", ".join(files)
+        )
+        record(job, "approved", info, invalidated=stale, plan_hash=spec["hash"])
+        approve(db, job.owner, "amendment", info, topic=brief["title"], project=key)
+        db.commit()
+        response = snapshot(job)
+    launch(key, app.state.team)
+    return response
+
+
+@app.delete("/api/v1/knowledge/{entry_id}")
+async def forget(entry_id: int, req: Request):
+    user = owner(req)
+    with Session(engine) as db:
+        item = db.get(Entry, entry_id)
+        if not item or item.owner != user:
+            raise HTTPException(404)
+        db.delete(item)
+        db.commit()
+        return entries(db, user)

@@ -197,3 +197,156 @@ class Workflow(unittest.TestCase):
                 len([e for e in result["log"] if e["kind"] == "revision"]), 3
             )
             self.assertEqual(result["files"], [])
+
+    def finish(self, path):
+        self.client.get(path + "/stream")
+        return self.client.get(path + "/audit").json()
+
+    def test_inbox_and_memory(self):
+        c = self.client
+        url = "/api/v1/knowledge"
+        for category, topic, text in [
+            ("brand", "", "Tagline: Together for good"),
+            ("objective", "college", "Support student clubs"),
+            ("preference", "marathon", "budget first"),
+        ]:
+            self.assertEqual(
+                c.post(
+                    url, json=dict(category=category, text=text, topic=topic)
+                ).status_code,
+                200,
+            )
+        j = c.post(ROOT, json={**BRIEF, "review_brand": True}).json()
+        path = ROOT + "/" + j["key"]
+        self.assertEqual(
+            [e["category"] for e in j["knowledge"]], ["brand", "objective"]
+        )
+        cmd = dict(plan_hash=j["plan_hash"], team=BRIEF["team"], state="Running")
+        c.post(path, json=cmd)
+        first = self.finish(path)
+        self.assertEqual(first["state"], "Waiting")
+        self.assertEqual(first["done"], [0, 1, 4])
+        self.assertEqual(first["decision"]["affected"], [2, 3, 5])
+        self.assertEqual(
+            c.post(url, json=dict(category="research", project=j["key"])).status_code,
+            409,
+        )
+        action = dict(plan_hash=j["plan_hash"], choice="midnight")
+        self.assertEqual(
+            c.post(path + "/decision", json={**action, "plan_hash": "bad"}).status_code,
+            409,
+        )
+        self.assertEqual(c.post(path + "/decision", json=action).status_code, 200)
+        self.assertEqual(c.post(path + "/decision", json=action).status_code, 409)
+        result = self.finish(path)
+        self.assertEqual(result["state"], "Delivered")
+        self.assertEqual(len(result["messages"]), 21)
+        for file in ("brand.svg", "index.html"):
+            body = c.get(path + "/files/" + file).text
+            self.assertIn("#183958", body)
+            self.assertIn("Together for good", body)
+        self.assertEqual(
+            c.post(
+                url, json=dict(category="research", project=j["key"], topic="charity")
+            ).status_code,
+            200,
+        )
+        path, cmd = self.plan()
+        c.post(path, json=cmd)
+        second = self.finish(path)
+        messages = {
+            m["task"]: m["payload"]["brief"]["knowledge"]
+            for m in second["messages"]
+            if m["kind"] == "assign"
+        }
+        self.assertIn("research", [e["category"] for e in messages[1]])
+        self.assertNotIn("research", [e["category"] for e in messages[3]])
+        self.assertIn("decision", [e["category"] for e in messages[2]])
+        self.assertIn("#183958", c.get(path + "/files/index.html").text)
+        c.cookies.clear()
+        c.get("/api/v1/status")
+        self.assertEqual(c.get(url).json(), [])
+
+    def test_hiring(self):
+        c = self.client
+        j = c.post(ROOT, json={**BRIEF, "team": [0, 1, 2, 3, 5, 6]}).json()
+        self.assertEqual(j["missing"], [4])
+        gap = j["gaps"][0]
+        self.assertEqual(
+            (gap["hire"], gap["output"], gap["blocks"]), ("Finn", "budget.xlsx", [2, 5])
+        )
+        self.assertTrue(gap["requested"])
+        path = ROOT + "/" + j["key"]
+        cmd = dict(plan_hash=j["plan_hash"], state="Running", team=[0, 1, 2, 3, 5, 6])
+        self.assertEqual(c.post(path, json=cmd).status_code, 409)
+        cmd["team"].append(4)
+        self.assertTrue(c.post(path, json=cmd).is_success)
+        self.assertEqual(self.finish(path)["state"], "Delivered")
+
+    def test_living_and_replay(self):
+        c = self.client
+        path, cmd = self.plan()
+        c.post(path, json=cmd)
+        original = self.finish(path)
+        url = path + "/changes"
+        args = dict(plan_hash=cmd["plan_hash"], people=200, budget=25500)
+        self.assertEqual(c.post(url, json=args).json()["stale"], [4, 5])
+        self.assertEqual(c.get(path).json()["state"], "Delivered")
+        self.assertEqual(
+            c.post(url, json={**args, "budget": 2, "apply": True}).status_code, 422
+        )
+        self.assertEqual(
+            c.post(url, json={**args, "apply": True}).json()["done"], [0, 1, 2, 3]
+        )
+        new = self.finish(path)
+        self.assertEqual(new["state"], "Delivered")
+        self.assertEqual(len(new["messages"]) - len(original["messages"]), 6)
+        self.assertEqual(new["log"][: len(original["log"])], original["log"])
+        self.assertEqual(c.post(url, json={**args, "apply": True}).status_code, 409)
+        old = c.get(path + "/files/bundle.zip?version=1")
+        self.assertEqual(main.digest(old.content), original["release"]["bundle.zip"])
+        self.assertEqual(c.get(path + "/files/bundle.zip?version=0").status_code, 404)
+        for name in ("brand.svg", "research.json", "schedule.json", "index.html"):
+            self.assertEqual(new["release"][name], original["release"][name])
+        self.assertNotEqual(
+            new["release"]["budget.xlsx"], original["release"]["budget.xlsx"]
+        )
+        with patch.object(
+            main.app.state.team, "ask", side_effect=AssertionError
+        ) as ask:
+            self.assertEqual(self.finish(path), new)
+            ask.assert_not_called()
+        args.update(people=300, plan_hash=new["plan_hash"], apply=True)
+        self.assertEqual(c.post(url, json=args).json()["done"], [3])
+        last = self.finish(path)
+        self.assertEqual(len(last["versions"]), 3)
+        self.assertIn("300 places", c.get(path + "/files/index.html").text)
+
+    def test_deterministic_correction(self):
+        from backend import team
+
+        real = team.tool
+        faulty = True
+
+        def defect(role, *a):
+            nonlocal faulty
+            artifact, raw = real(role, *a)
+            if role == 3 and faulty:
+                faulty = False
+                raw = raw.replace(b"Christmas for a Cause", b"Wrong title")
+                artifact.sha = main.digest(raw)
+            return artifact, raw
+
+        with patch.object(team, "tool", defect):
+            path, cmd = self.plan()
+            self.client.post(path, json=cmd)
+            j = self.finish(path)
+        self.assertEqual(j["state"], "Delivered")
+        self.assertEqual(
+            j["reviews"][0]["issues"],
+            [dict(target=3, correction="Correct brand title")],
+        )
+        self.assertFalse(j["reviews"][1]["issues"])
+        self.assertEqual(
+            [e["invalidated"] for e in j["log"] if e["kind"] == "revision"], [[2, 3, 5]]
+        )

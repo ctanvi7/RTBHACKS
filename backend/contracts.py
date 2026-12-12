@@ -57,6 +57,7 @@ class Brief(Strict):
     notes: str = Field(max_length=1000)
     team: list[int] = Field(max_length=13)
     mode: Mode
+    review_brand: bool = False
 
     @model_validator(mode="after")
     def safe(self):

@@ -60,9 +60,13 @@ export type Brief = {
   people: number;
   budget: number;
   notes: string;
+  palette?: string;
 };
 export type EventRow = {
   id: number;
+  role?: number;
+  action?: string;
+  invalidated?: number[];
   info: string;
   time: string;
   actor?: string;
@@ -75,6 +79,24 @@ export type EventRow = {
 };
 export type Mission = Brief & {
   key: string;
+  decision?: Choice | null;
+  stale?: number[];
+  knowledge?: Fact[];
+  versions?: {
+    budget: number;
+    people: number;
+    files: Record<string, string>;
+    at: string;
+    count?: number;
+  }[];
+  reviews?: {
+    at: string;
+    attempt: number;
+    sha: string;
+    review?: string;
+    checks: { check: string; passed: boolean; role: number }[];
+    issues: { target: number; correction: string }[];
+  }[];
   log: EventRow[];
   state: string;
   live: boolean;
@@ -120,7 +142,7 @@ export function costs(m: Brief) {
   });
 }
 export function fixture(m: Brief, id: number, log: EventRow[]) {
-  const get = (i: number) => log.find((e) => e.id === i)?.info;
+  const get = (i: number) => replay(log).rows.find((e) => e.id === i)?.info;
   const event = /fundrais|charity/i.test(m.goal);
   switch (id) {
     case 0:
@@ -142,7 +164,9 @@ export function fixture(m: Brief, id: number, log: EventRow[]) {
         m.title +
         " · " +
         (event ? "Give a little. Gather together." : "A day to connect.") +
-        "\nForest #173e36 · Champagne #edc27e · Ivory #fff8e9"
+        (m.palette === "midnight"
+          ? "\nNavy #183958 · Mint #a3e6d0"
+          : "\nForest #173e36 · Champagne #edc27e · Ivory #fff8e9")
       );
     case 4:
       return (
@@ -177,4 +201,88 @@ export function fixture(m: Brief, id: number, log: EventRow[]) {
 }
 export function entry(id: number, info: string) {
   return { id, info, time: new Date().toISOString() };
+}
+
+export type Fact = {
+  category: string;
+  text: string;
+  topic: string;
+  at: string;
+  project?: string;
+  id?: number;
+};
+export type Choice = {
+  question: string;
+  options: Record<string, string>;
+  affected: number[];
+};
+export const designChoice: Choice = {
+  question:
+    "Which identity should Mia use for the campaign and registration page?",
+  options: {
+    evergreen: "Evergreen · forest green and gold",
+    midnight: "Midnight · navy and mint",
+  },
+  affected: [3, 2, 5],
+};
+export function replay(log: EventRow[], count = log.length) {
+  const outputs = new Map<number, EventRow>(),
+    working = new Set<number>();
+  for (const row of log.slice(0, count)) {
+    if (row.action === "ack" && row.role != null) working.add(row.role % 6);
+    if (row.action === "planned") working.delete(0);
+    if (
+      row.kind === "control" ||
+      row.kind === "error" ||
+      row.kind === "waiting"
+    )
+      working.clear();
+    if (row.id >= 0) {
+      outputs.set(row.id, row);
+      working.delete(row.id);
+    }
+    if (row.kind === "revision") working.delete(5);
+    for (const role of row.invalidated ?? []) outputs.delete(role);
+  }
+  return {
+    active: [...working],
+    rows: [...outputs.values()],
+    done: [...outputs.keys()],
+  };
+}
+export function demoReady(m: Mission) {
+  return ready(replay(m.log).done).filter((i) => !(m.decision && i === 3));
+}
+export function demoImpact(m: Mission, people: number, budget: number) {
+  if (people !== m.people) return [0, 1, 2, 4, 5];
+  return budget !== m.budget ? [4, 5] : [];
+}
+export function hiring(team: number[], m?: Mission) {
+  const graph = m?.plan?.tasks.map((t) => t.needs) ?? deps;
+  const needs = [
+    /schedule|programme|agenda/i,
+    /research|activities/i,
+    /website|registration|landing page/i,
+    /brand|design|logo/i,
+    /budget|cost|financial/i,
+    /verify|review|quality/i,
+  ];
+  return graph.flatMap((_, role) => {
+    if (team.includes(role)) return [];
+    const blocked = new Set([role]);
+    for (let pass = 0; pass < graph.length; pass++)
+      graph.forEach((inputs, i) => {
+        if (inputs.some((k) => blocked.has(k))) blocked.add(i);
+      });
+    blocked.delete(role);
+    const requested = m?.goal.match(needs[role])?.[0];
+    return [
+      {
+        role,
+        requested,
+        reason: m?.plan?.tasks[role].objective ?? steps[role],
+        blocks: [...blocked],
+      },
+    ];
+  });
 }

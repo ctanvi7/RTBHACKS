@@ -76,8 +76,23 @@ def allocation(b):
     return dict(zip(LABELS, values))
 
 
+def memory(b, *kinds):
+    return " ".join(e["text"] for e in b.get("knowledge", []) if e["category"] in kinds)
+
+
 def catalogue(b):
-    tokens = set(re.findall(r"\w+", (b["goal"] + " " + b["notes"]).lower()))
+    tokens = set(
+        re.findall(
+            r"\w+",
+            (
+                b["goal"]
+                + " "
+                + b["notes"]
+                + " "
+                + memory(b, "research", "objective", "preference")
+            ).lower(),
+        )
+    )
     cap = allocation(b)[LABELS[2]]
     choices = []
     for option in OPTIONS:
@@ -107,7 +122,7 @@ def local_plan(b):
     counts = len(catalogue(b)["selected"])
     # Templates specify capability contracts. The constraint solver selects
     # feasible activities, resourcing and handoffs from the actual brief.
-    notes = b["notes"].casefold()
+    notes = (b["notes"] + " " + memory(b, "preference")).casefold()
     seasonal = any(
         t in (b["title"] + " " + b["goal"]).casefold()
         for t in ["winter", "christmas", "holiday"]
@@ -249,12 +264,27 @@ def branding(b, advice):
         t in (b["title"] + " " + b["goal"]).lower()
         for t in ["christmas", "winter", "holiday"]
     )
+    palette = b.get("palette") or next(
+        (
+            e["text"]
+            for e in sorted(b.get("knowledge", []), key=lambda x: x["at"], reverse=True)
+            if e["category"] in ("brand", "decision")
+            and re.search(r"midnight|evergreen", e["text"], re.I)
+        ),
+        "",
+    )
+    if "midnight" in palette.lower():
+        winter = False
+    elif "evergreen" in palette.lower():
+        winter = True
     primary, accent = ("#173e36", "#edc27e") if winter else ("#183958", "#a3e6d0")
     motto = (
         advice.splitlines()[0][:70]
         if advice
         else ("Season of giving" if winter else "Gather for good")
     )
+    if match := re.search(r"tagline\s*[:=]\s*([^\n]{1,70})", memory(b, "brand"), re.I):
+        motto = match.group(1)
     name = escape(b["title"])
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 320" role="img"><title>{name}</title>
     <rect width="960" height="320" fill="{primary}" rx="32"/>
@@ -354,6 +384,14 @@ def inspect(b, inputs, read):
         mark.findtext("{http://www.w3.org/2000/svg}title") == b["title"],
         "brand title",
     )
+    if b.get("palette") or memory(b, "brand", "decision"):
+        expected = branding(b, "")[1]
+        check(
+            3,
+            expected["primary"] in read(inputs[3]).decode()
+            and inputs[3].data["primary"] == expected["primary"],
+            "approved brand palette",
+        )
     page = html.fromstring(read(inputs[2]).decode())
     check(
         2,
@@ -449,6 +487,9 @@ def package(b, outputs, read):
     doc.add_heading(b["title"], 0)
     doc.add_paragraph(
         f"{b['people']} guests   •   ₹{b['budget']:,} spending limit   •   Planning estimates"
+    )
+    doc.add_paragraph(
+        "Original request (the guest count and limit above supersede earlier figures)"
     )
     doc.add_paragraph(b["goal"])
     for i, h in [

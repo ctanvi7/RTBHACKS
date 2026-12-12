@@ -643,3 +643,12 @@ aside article p {
     font-size: min(11vw, 6.4vh);
   }
 }
+
+.workbench {margin: 14px 0; padding:14px; background:#102a2b99; border:1px solid #f5dab332; border-radius:16px}
+.workbench h3{margin-top:0}
+.workbench label,.workbench select,.workbench input,.workbench .row>* {min-width:0;max-width:100%}
+.workbench .row{flex-wrap:wrap}
+.workbench .row>label{flex:1}
+.workbench details,.modal details{padding:9px 0;overflow-wrap:anywhere}
+.modal summary,.workbench a{color:#f6d697;cursor:pointer}
+.modal article{overflow-wrap:anywhere}

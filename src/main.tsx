@@ -35,7 +35,10 @@ import {
   roles,
   steps,
   colors,
-  ready,
+  demoReady,
+  replay,
+  designChoice,
+  hiring,
   entry,
   deps,
   fixture,
@@ -49,12 +52,13 @@ import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "@fontsource/fraunces/latin-500.css";
 import "./style.css";
+import { Court, Documents, Knowledge, Player, post } from "./Workspace";
 const World = lazy(() => import("./world"));
 const roomPages = [
   "Company Brain",
   "Plan",
   "Quality Court",
-  "New mission",
+  "Founder Inbox",
   "Employees",
   "Deliverables",
 ];
@@ -133,11 +137,26 @@ async function run(key: string) {
     while (current(key).state === "Running") {
       const m = current(key);
       if (!m) return;
-      const ids = ready(m.log.map((e) => e.id));
+      const ids = demoReady(m);
+      if (!ids.length && m.decision) {
+        change(key, (j) => ({ ...j, state: "Waiting" }));
+        break;
+      }
       if (!ids.length) {
         change(key, (j) => ({
           ...j,
           state: "Delivered",
+          stale: [],
+          versions: [
+            ...(j.versions || []),
+            {
+              at: new Date().toISOString(),
+              budget: j.budget,
+              people: j.people,
+              count: j.log.length,
+              files: {},
+            },
+          ],
           log: [...j.log, entry(-1, "Released to the delivery room")],
         }));
         break;
@@ -149,7 +168,11 @@ async function run(key: string) {
         }),
       );
       if (current(key).state === "Running")
-        change(key, (j) => ({ ...j, log: [...j.log, ...batch] }));
+        change(key, (j) => ({
+          ...j,
+          stale: j.stale?.filter((i) => !ids.includes(i)),
+          log: [...j.log, ...batch],
+        }));
     }
   } catch (e) {
     change(key, (j) => ({
@@ -206,6 +229,7 @@ function App() {
     [draft, edit] = useState<Brief>(blank),
     [api, available] = useState(false),
     [execution, mode] = useState("demo"),
+    [askBrand, reviewBrand] = useState(false),
     [server, setServer] = useState(false),
     [memory, setMemory] = useState({ version: 0, notes: "" }),
     [error, warn] = useState(""),
@@ -213,12 +237,23 @@ function App() {
     [reset, restart] = useState(0);
   const live = execution !== "demo";
   const m = d.jobs[0] as Mission | undefined,
-    missing = [0, 1, 2, 3, 4, 5].filter((i) => !d.team.includes(i)),
-    done = m?.live
-      ? (m.done ?? [])
-      : m?.log.filter((e) => e.id >= 0).map((e) => e.id) || [],
+    gaps = hiring(d.team, m),
+    missing = gaps.map((g) => g.role),
+    inbox = d.jobs.filter(
+      (j) =>
+        j.state === "Approval" ||
+        j.state === "Blocked" ||
+        (j.decision && j.state !== "Cancelled" && j.state !== "Approval"),
+    ),
+    done = m?.live ? (m.done ?? []) : replay(m?.log || []).done,
     active =
-      m?.state === "Running" ? (m.live ? (m.active ?? []) : ready(done)) : [],
+      page === "Replay" && m
+        ? replay(m.log, cursor + 1).active
+        : m?.state === "Running"
+          ? m.live
+            ? (m.active ?? [])
+            : demoReady(m)
+          : [],
     xp = d.jobs.filter((j) => j.state === "Delivered").length * 100;
   const locked = d.jobs.some((j) => ["Running", "Paused"].includes(j.state));
   useEffect(() => {
@@ -295,6 +330,7 @@ function App() {
         ? []
         : [entry(-1, "Demo workflow prepared for founder approval")],
       live,
+      decision: askBrand && !live ? designChoice : null,
     };
     if (live) {
       try {
@@ -312,6 +348,7 @@ function App() {
             notes: d.notes,
             team: d.team,
             mode: execution,
+            review_brand: askBrand,
           }),
         });
         await checked(res);
@@ -357,6 +394,38 @@ function App() {
       open("Office");
       run(m.key);
     } else open("Plan");
+  }
+  function resumeJob(job: Mission) {
+    update((s) => ({
+      jobs: [job, ...s.jobs.filter((j) => j.key !== job.key)],
+    }));
+    open(job.state === "Paused" ? "Plan" : "Office");
+    if (job.state === "Running") run(job.key);
+  }
+  async function choose(j: Mission, choice: string) {
+    try {
+      if (j.live)
+        resumeJob({
+          ...j,
+          ...(await post(projectUrl(j.key) + "/decision", {
+            choice,
+            plan_hash: j.plan_hash,
+          })),
+        });
+      else {
+        const latest = current(j.key);
+        resumeJob({
+          ...latest,
+          state: latest.state === "Paused" ? "Paused" : "Running",
+          palette: choice,
+          decision: null,
+          log: [...latest.log, entry(-1, "Approved identity · " + choice)],
+        });
+      }
+    } catch (err) {
+      warn(String(err));
+      run(j.key);
+    }
   }
   const hire = (i: number) =>
     update({
@@ -430,6 +499,22 @@ function App() {
     return () => window.removeEventListener("keydown", key);
   }, [page]);
   const idx = focus - 6;
+  const gapDetails = gaps.map((g) => (
+    <article key={g.role}>
+      <b>
+        {d.names[g.role]} · {roles[g.role]}
+      </b>
+      <p>
+        {g.requested
+          ? "Requested “" + g.requested + "”"
+          : "Required for delivery"}{" "}
+        · {g.reason}
+      </p>
+      {!!g.blocks.length && (
+        <small>Unblocks {g.blocks.map((i) => steps[i]).join(", ")}</small>
+      )}
+    </article>
+  ));
   const newBtn = (
     <button className="primary" onClick={() => open("New mission")}>
       <Plus /> New mission
@@ -488,8 +573,8 @@ function App() {
                   >
                     <Icon size={18} />
                     <span>{s}</span>
-                    {s === "Founder Inbox" && m?.state === "Approval"
-                      ? " •"
+                    {s === "Founder Inbox" && inbox.length
+                      ? " · " + inbox.length
                       : ""}
                   </button>
                 );
@@ -607,7 +692,16 @@ function App() {
                       ))}
                     </>
                   )}
-                  {m?.state === "Delivered" ? (
+                  {m?.decision &&
+                  m.state !== "Approval" &&
+                  m.state !== "Cancelled" ? (
+                    <button
+                      className="primary"
+                      onClick={() => open("Founder Inbox")}
+                    >
+                      Choose identity
+                    </button>
+                  ) : m?.state === "Delivered" ? (
                     <button
                       className="primary"
                       onClick={() => open("Deliverables")}
@@ -837,12 +931,33 @@ function App() {
                     guest
                   </p>
                 </details>
+                <label className="row">
+                  <input
+                    style={{ width: "auto" }}
+                    type="checkbox"
+                    checked={askBrand}
+                    onChange={(e) => reviewBrand(e.target.checked)}
+                  />
+                  Let me choose the campaign colours before design starts
+                </label>
                 <button disabled={saving} className="primary">
                   {saving ? "Preparing…" : "Review plan"} <ArrowRight />
                 </button>
               </form>
             )}
-            {page === "Employees" && cards(staff.map((_, i) => i))}
+            {page === "Employees" && (
+              <>
+                <h3>Smart Hiring</h3>
+                <p>
+                  {m?.title || "Event planning"} ·{" "}
+                  {gaps.length
+                    ? gaps.length + " missing capabilities"
+                    : "All event capabilities covered"}
+                </p>
+                {gapDetails}
+                {cards(staff.map((_, i) => i))}
+              </>
+            )}
             {page === "Profile" && idx >= 0 && (
               <>
                 <p>{title(idx)}</p>
@@ -916,6 +1031,7 @@ function App() {
                   />
                 </label>
                 <p>Saved on this device. New missions take a snapshot.</p>
+                <Knowledge server={server} jobs={d.jobs} />
                 {server && (
                   <>
                     <button
@@ -984,24 +1100,69 @@ function App() {
                 </p>
               </>
             )}
-            {page === "Founder Inbox" &&
-              (d.jobs.some((j) => ["Approval", "Blocked"].includes(j.state)) ? (
-                d.jobs
-                  .filter((j) => ["Approval", "Blocked"].includes(j.state))
-                  .map((j) => (
+            {page === "Founder Inbox" && (
+              <>
+                {inbox.length === 0 && (
+                  <p>
+                    No pending decisions. Independent work continues without
+                    interruption.
+                  </p>
+                )}
+                {inbox.map((j) => (
+                  <article key={j.key}>
+                    <small>
+                      {j.title} · {j.state}
+                    </small>
+                    {j.decision && j.state !== "Approval" ? (
+                      <>
+                        <h3>Mia · Campaign identity</h3>
+                        <p>{j.decision.question}</p>
+                        <p>
+                          Held ·{" "}
+                          {j.decision.affected.map((i) => steps[i]).join(", ")}
+                        </p>
+                        <small>
+                          {j.state === "Paused"
+                            ? "Your manual pause stays in effect."
+                            : "Other ready work continues."}{" "}
+                          Your choice sets both the mark and the page palette.
+                        </small>
+                        {Object.entries(j.decision.options).map(([k, v]) => (
+                          <button key={k} onClick={() => choose(j, k)}>
+                            <b
+                              className="dot"
+                              style={{
+                                background:
+                                  k === "midnight" ? "#a3e6d0" : "#edc27e",
+                              }}
+                            />
+                            {v}
+                          </button>
+                        ))}
+                      </>
+                    ) : (
+                      <p>
+                        {j.state === "Approval"
+                          ? "Olivia needs approval for " +
+                            j.people +
+                            " guests and ₹" +
+                            j.budget
+                          : j.log.at(-1)?.info}
+                      </p>
+                    )}
                     <button
-                      key={j.key}
                       onClick={() => {
                         update({ jobs: [j, ...d.jobs.filter((x) => x !== j)] });
                         open("Plan");
                       }}
                     >
-                      {j.title} · {j.state}
+                      Review dependencies and options
                     </button>
-                  ))
-              ) : (
-                <p>No pending decisions.</p>
-              ))}
+                  </article>
+                ))}
+                {newBtn}
+              </>
+            )}
             {["Plan", "Quality Court", "Replay", "Deliverables"].includes(
               page,
             ) &&
@@ -1014,8 +1175,47 @@ function App() {
                     {m.state} · {m.people} guests · ₹{m.budget}
                   </small>
                   {page === "Plan" && (
+                    <button onClick={() => open("Replay")}>
+                      Mission Replay
+                    </button>
+                  )}
+                  {page === "Plan" && !!m.knowledge?.length && (
+                    <details>
+                      <summary>Approved context · {m.knowledge.length}</summary>
+                      {m.knowledge.map((f) => (
+                        <p key={f.at}>
+                          {f.category} · {f.text}
+                        </p>
+                      ))}
+                    </details>
+                  )}
+                  {page === "Plan" &&
+                    m.decision &&
+                    m.state !== "Approval" &&
+                    m.state !== "Cancelled" && (
+                      <button onClick={() => open("Founder Inbox")}>
+                        Resolve design decision
+                      </button>
+                    )}
+                  {page === "Deliverables" && (
+                    <Documents key={m.key} m={m} commit={resumeJob} />
+                  )}
+                  {page === "Quality Court" && (
+                    <>
+                      <Court m={m} />
+                      <button onClick={() => open("Replay")}>
+                        Inspect recorded handoffs
+                      </button>
+                    </>
+                  )}
+                  {page === "Plan" && (
                     <>
                       <p>{m.goal}</p>
+                      {!!m.stale?.length && (
+                        <p>
+                          Stale · {m.stale.map((i) => steps[i]).join(" · ")}
+                        </p>
+                      )}
                       {m.live && <p>{m.plan?.summary}</p>}
                       {m.offline && (
                         <button onClick={() => run(m.key)}>
@@ -1039,12 +1239,13 @@ function App() {
                           {m.live && <p>{m.plan?.tasks[i].objective}</p>}
                           {m.live
                             ? m.results?.[i]
-                            : m.log.find((e) => e.id === i)?.info}
+                            : replay(m.log).rows.find((e) => e.id === i)?.info}
                         </article>
                       ))}
                       {missing.length > 0 && m.state === "Approval" && (
                         <>
                           <p>Hire these required specialists</p>
+                          {gapDetails}
                           {cards(missing)}
                         </>
                       )}
@@ -1110,7 +1311,7 @@ function App() {
                     <p>
                       {(m.live
                         ? m.review
-                        : m.log.find((e) => e.id === 5)?.info) ||
+                        : replay(m.log).rows.find((e) => e.id === 5)?.info) ||
                         (m.state === "Blocked"
                           ? m.log.at(-1)?.info
                           : "Review pending")}
@@ -1126,9 +1327,7 @@ function App() {
                         value={cursor}
                         onChange={(e) => seek(+e.target.value)}
                       />
-                      <button onClick={() => seek((cursor + 1) % m.log.length)}>
-                        Next event · {cursor + 1}/{m.log.length}
-                      </button>
+                      <Player m={m} cursor={cursor} seek={seek} />
                       {m.live && (
                         <a
                           href={projectUrl(m.key) + "/audit"}
