@@ -593,7 +593,7 @@ aside article:hover p {
 }
 @media (max-width: 760px) {
   .home .scene {
-    inset: 44% -4% -4%;
+    inset: 37% -4% 2%;
   }
   aside.glass.left {
     top: 106px;

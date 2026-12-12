@@ -36,3 +36,5 @@ See [architecture](ARCHITECTURE.md), [verification](IMPLEMENTATION_STATUS.md) an
 Use the Founder room to resolve decisions, Brain to approve reusable guidance, Team to inspect hiring gaps, Court to inspect review attempts, Vault to compare and revise deliveries, and Plan to replay recorded work. On a new mission, select the campaign colour checkpoint to let finance, research and scheduling finish while design waits. In Vault, change budget or attendance and preview the affected files before approving. Past releases remain downloadable. Company knowledge and file-level reviews use the local server.
 
 [Four-minute fundraiser walkthrough](DEMO.md)
+
+[Provider configuration and authenticated hosting](SPONSORS.md)

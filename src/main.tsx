@@ -94,7 +94,14 @@ const initial: Data = {
   quality: 1,
   guest: false,
 };
-const useData = create<Data>()(persist(() => initial, { name: "tinycorp-v1" }));
+const useData = create<Data>()(
+  persist(() => initial, {
+    name:
+      "tinycorp-v1" +
+      (document.querySelector<HTMLMetaElement>('meta[name="tinycorp-company"]')
+        ?.content ?? ""),
+  }),
+);
 const update = useData.setState;
 function change(key: string, fn: (m: Mission) => Mission) {
   update((d) => ({ jobs: d.jobs.map((j) => (j.key === key ? fn(j) : j)) }));
@@ -229,6 +236,8 @@ function App() {
     [draft, edit] = useState<Brief>(blank),
     [api, available] = useState(false),
     [execution, mode] = useState("demo"),
+    [category, setCategory] = useState("event"),
+    [topic, setTopic] = useState(""),
     [askBrand, reviewBrand] = useState(false),
     [server, setServer] = useState(false),
     [memory, setMemory] = useState({ version: 0, notes: "" }),
@@ -350,7 +359,9 @@ function App() {
             notes: d.notes,
             team: d.team,
             mode: execution,
-            review_brand: askBrand,
+            review_brand: category === "event" && askBrand,
+            category,
+            research_topic: topic,
           }),
         });
         await checked(res);
@@ -433,8 +444,28 @@ function App() {
     update({
       team: d.team.includes(i) ? d.team.filter((t) => t !== i) : [...d.team, i],
     });
+  const taskNames =
+    m?.category === "website"
+      ? [
+          "Acceptance criteria",
+          "Source research",
+          "Build website",
+          "Interface copy",
+          "Resource allocation",
+          "Website review",
+        ]
+      : m?.category === "launch"
+        ? [
+            "Launch milestones",
+            "Market references",
+            "Launch page",
+            "Campaign copy",
+            "Launch allocation",
+            "Collateral review",
+          ]
+        : steps;
   const title = (i: number) =>
-    d.names[i] + " · " + (active.includes(i) ? steps[i] : roles[i]);
+    d.names[i] + " · " + (active.includes(i) ? taskNames[i] : roles[i]);
   const brand = (
     <button
       className="brand"
@@ -490,7 +521,7 @@ function App() {
             </button>
           )}
         </div>
-        <small>{steps[i] || "Roster only · no event tasks"}</small>
+        <small>{taskNames[i] || "Roster only · no event tasks"}</small>
       </article>
     ));
   useEffect(() => {
@@ -513,7 +544,7 @@ function App() {
         · {g.reason}
       </p>
       {!!g.blocks.length && (
-        <small>Unblocks {g.blocks.map((i) => steps[i]).join(", ")}</small>
+        <small>Unblocks {g.blocks.map((i) => taskNames[i]).join(", ")}</small>
       )}
     </article>
   ));
@@ -689,7 +720,7 @@ function App() {
                                   : "#627972",
                             }}
                           />
-                          {steps[i]}
+                          {taskNames[i]}
                         </button>
                       ))}
                     </>
@@ -864,11 +895,61 @@ function App() {
                   {execution === "demo"
                     ? "Visual demo only. Uses timed fixtures and estimated costs."
                     : execution === "tools"
-                      ? "Campus fundraiser tools use a curated catalogue and estimated costs. No live web search or language model."
+                      ? category !== "event"
+                        ? "Research uses Wikipedia. The local team builds downloadable project files."
+                        : "Campus fundraiser tools use a curated catalogue and estimated costs. No live web search or language model."
                       : "Planning and approved execution send your brief and company notes to OpenAI. Charges may apply."}
                 </p>
+                {live && (
+                  <label>
+                    Project category
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setCategory(next);
+                        if (
+                          [
+                            blank.goal,
+                            "Build a responsive website for the campus solar club.",
+                            "Launch a campus solar installation service and plan its marketing campaign.",
+                          ].includes(draft.goal)
+                        ) {
+                          const goal =
+                            next === "event"
+                              ? blank.goal
+                              : next === "website"
+                                ? "Build a responsive website for the campus solar club."
+                                : "Launch a campus solar installation service and plan its marketing campaign.";
+                          edit({
+                            ...draft,
+                            title:
+                              next === "event" ? blank.title : "Campus Solar",
+                            goal,
+                          });
+                          setTopic(next === "event" ? "" : "Solar energy");
+                        }
+                      }}
+                    >
+                      <option value="event">Event planning</option>
+                      <option value="website">Static website</option>
+                      <option value="launch">Startup launch</option>
+                    </select>
+                  </label>
+                )}
+                {live && category !== "event" && (
+                  <label>
+                    Research topic
+                    <input
+                      required
+                      value={topic}
+                      onChange={(e) => setTopic(e.target.value)}
+                      placeholder="Example: Solar energy"
+                    />
+                  </label>
+                )}
                 <label>
-                  Event name
+                  Project name
                   <input
                     required
                     maxLength={75}
@@ -906,7 +987,11 @@ function App() {
                 <div className="row">
                   {(["people", "budget"] as const).map((k) => (
                     <label key={k}>
-                      {k === "people" ? "Guests" : "Max budget (₹)"}
+                      {k === "people"
+                        ? live && category !== "event"
+                          ? "Target audience size"
+                          : "Guests"
+                        : "Max budget (₹)"}
                       <input
                         type="number"
                         min="1"
@@ -920,28 +1005,32 @@ function App() {
                     </label>
                   ))}
                 </div>
-                <p>Guest and budget fields take priority over the brief.</p>
-                <details>
-                  <summary>What if I change the budget?</summary>
-                  {costs(draft).map((c) => (
-                    <p key={c.label}>
-                      {c.label} · ₹{c.total}
-                    </p>
-                  ))}
-                  <p>
-                    ₹{(draft.budget / Math.max(1, draft.people)).toFixed(2)} per
-                    guest
-                  </p>
-                </details>
-                <label className="row">
-                  <input
-                    style={{ width: "auto" }}
-                    type="checkbox"
-                    checked={askBrand}
-                    onChange={(e) => reviewBrand(e.target.checked)}
-                  />
-                  Let me choose the campaign colours before design starts
-                </label>
+                {(!live || category === "event") && (
+                  <>
+                    <p>Guest and budget fields take priority over the brief.</p>
+                    <details>
+                      <summary>What if I change the budget?</summary>
+                      {costs(draft).map((c) => (
+                        <p key={c.label}>
+                          {c.label} · ₹{c.total}
+                        </p>
+                      ))}
+                      <p>
+                        ₹{(draft.budget / Math.max(1, draft.people)).toFixed(2)}{" "}
+                        per guest
+                      </p>
+                    </details>
+                    <label className="row">
+                      <input
+                        style={{ width: "auto" }}
+                        type="checkbox"
+                        checked={askBrand}
+                        onChange={(e) => reviewBrand(e.target.checked)}
+                      />
+                      Let me choose the campaign colours before design starts
+                    </label>
+                  </>
+                )}
                 <button disabled={saving} className="primary">
                   {saving ? "Preparing…" : "Review plan"} <ArrowRight />
                 </button>
@@ -954,7 +1043,7 @@ function App() {
                   {m?.title || "Event planning"} ·{" "}
                   {gaps.length
                     ? gaps.length + " missing capabilities"
-                    : "All event capabilities covered"}
+                    : "All planned capabilities covered"}
                 </p>
                 {gapDetails}
                 {cards(staff.map((_, i) => i))}
@@ -964,6 +1053,31 @@ function App() {
               <>
                 <p>{title(idx)}</p>
                 {cards([idx])}
+                {(idx === 2 || idx === 5) && m?.live && (
+                  <section className="workbench">
+                    <h3>Workstation</h3>
+                    {m.log.filter(
+                      (e) => e.kind === "workstation" && e.role === idx,
+                    ).length === 0 && (
+                      <p>No Luxor session recorded for this mission.</p>
+                    )}
+                    {m.state === "Delivered" && (
+                      <>
+                        <button
+                          onClick={() =>
+                            deliver(
+                              m,
+                              idx === 2 ? "index.html" : "qa.json",
+                            ).catch((e) => warn(String(e)))
+                          }
+                        >
+                          Download verified output
+                        </button>
+                        {idx === 2 && <Preview mission={m} />}
+                      </>
+                    )}
+                  </section>
+                )}
                 <label>
                   Name
                   <input
@@ -994,9 +1108,13 @@ function App() {
                 </label>
                 {d.jobs.map((j) =>
                   j.log
-                    .filter((e) => e.id === idx)
+                    .filter(
+                      (e) =>
+                        e.id === idx ||
+                        (e.kind === "workstation" && e.role === idx),
+                    )
                     .map((e) => (
-                      <article key={j.key}>
+                      <article key={j.key + (e.seq ?? e.time)}>
                         {j.title}
                         <p>{e.info}</p>
                       </article>
@@ -1121,7 +1239,9 @@ function App() {
                         <p>{j.decision.question}</p>
                         <p>
                           Held ·{" "}
-                          {j.decision.affected.map((i) => steps[i]).join(", ")}
+                          {j.decision.affected
+                            .map((i) => taskNames[i])
+                            .join(", ")}
                         </p>
                         <small>
                           {j.state === "Paused"
@@ -1199,9 +1319,10 @@ function App() {
                         Resolve design decision
                       </button>
                     )}
-                  {page === "Deliverables" && (
-                    <Documents key={m.key} m={m} commit={resumeJob} />
-                  )}
+                  {page === "Deliverables" &&
+                    (!m.category || m.category === "event") && (
+                      <Documents key={m.key} m={m} commit={resumeJob} />
+                    )}
                   {page === "Quality Court" && (
                     <>
                       <Court m={m} />
@@ -1215,7 +1336,7 @@ function App() {
                       <p>{m.goal}</p>
                       {!!m.stale?.length && (
                         <p>
-                          Stale · {m.stale.map((i) => steps[i]).join(" · ")}
+                          Stale · {m.stale.map((i) => taskNames[i]).join(" · ")}
                         </p>
                       )}
                       {m.live && <p>{m.plan?.summary}</p>}
@@ -1228,7 +1349,7 @@ function App() {
                         <article key={i}>
                           <b>
                             {done.includes(i) ? "✓ " : ""}
-                            {d.names[i]} · {steps[i]}
+                            {d.names[i]} · {taskNames[i]}
                           </b>
                           <p>
                             {(m.plan?.tasks[i].needs ?? deps[i]).length

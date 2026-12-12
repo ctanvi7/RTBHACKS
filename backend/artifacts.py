@@ -469,6 +469,10 @@ def tool(role, b, inputs, read, advice="", review=None):
 
 
 def package(b, outputs, read):
+    if b.get("category", "event") != "event":
+        from .projects import package as build_release
+
+        return build_release(outputs, read)
     files = {a.name: read(a) for a in outputs.values()}
     if set(files) != set(FILES) or any(
         digest(files[a.name]) != a.sha for a in outputs.values()

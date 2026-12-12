@@ -57,6 +57,8 @@ class Brief(Strict):
     notes: str = Field(max_length=1000)
     team: list[int] = Field(max_length=13)
     mode: Mode
+    category: Literal["event", "website", "launch"] = "event"
+    research_topic: str = Field(default="", max_length=100)
     review_brand: bool = False
 
     @model_validator(mode="after")

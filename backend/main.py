@@ -32,6 +32,7 @@ from .contracts import (
     utc,
 )
 from .team import Team
+from .projects import CAPABILITIES, NAMES
 from .contracts import FILES
 from .workflow import (
     Decision,
@@ -125,6 +126,8 @@ signals = {}
 
 
 def owner(req):
+    if getattr(req.state, "company", None):
+        return req.state.company
     cookie = req.cookies.get("tc_session")
     if not cookie:
         raise HTTPException(401)
@@ -167,6 +170,12 @@ def notify(key, i):
             if job.state not in ("Planning", "Running"):
                 return
             if kind == "message":
+                category = job.brief.get("category", "event")
+                skill = (
+                    TOOLS[i]
+                    if category == "event"
+                    else (CAPABILITIES[category] + ["plan_project"])[i]
+                )
                 mid = data["message_id"]
                 if db.get(Message, mid):
                     return
@@ -174,7 +183,7 @@ def notify(key, i):
                 record(
                     job,
                     kind,
-                    f"{data['kind']} · {TOOLS[i]} · {data['correlation'][:8]}",
+                    f"{data['kind']} · {skill} · {data['correlation'][:8]}",
                     i,
                     message_id=mid,
                     correlation=data["correlation"],
@@ -207,6 +216,7 @@ def snapshot(job):
         if e["kind"] in ("control", "error"):
             active.clear()
     return dict(
+        category=job.brief.get("category", "event"),
         people=job.brief["people"],
         budget=job.brief["budget"],
         decision=spec.get("decision")
@@ -312,7 +322,7 @@ async def execute(key, team):
                     record(
                         job,
                         "release",
-                        "Reopened and validated DOCX, XLSX and ZIP. Release stored.",
+                        "Validated project artifacts and stored the release.",
                         files=spec["release"],
                     )
                     db.commit()
@@ -577,6 +587,9 @@ async def plan(brief: Brief, req: Request):
         job = load(key, db, user)
         spec["plan"] = result.model_dump()
         spec["gaps"] = requirements(result, brief.team, brief.goal)
+        if brief.category != "event":
+            for gap in spec["gaps"]:
+                gap["output"] = NAMES[gap["role"]]
         spec["missing"] = [gap["role"] for gap in spec["gaps"]]
         spec["hash"] = digest(canonical([data, spec["plan"], spec["knowledge"]]))
         job.brief = {**data, "run": spec}
@@ -746,6 +759,10 @@ async def knowledge(item: Knowledge, req: Request):
         if item.category == "research":
             job = load(item.project, db, user)
             spec = job.brief["run"]
+            if job.brief.get("category", "event") != "event":
+                raise HTTPException(
+                    409, "Only reviewed activity research can be imported"
+                )
             if job.state != "Delivered" or spec["done"]["5"]["data"]["issues"]:
                 raise HTTPException(409, "Research requires a passing review")
             try:
@@ -804,6 +821,8 @@ async def changes(key: str, edit: Edit, req: Request):
     with Session(engine) as db:
         job = load(key, db, owner(req))
         brief = dict(job.brief)
+        if brief.get("category", "event") != "event":
+            raise HTTPException(409, "Constraint amendments currently support events")
         spec = brief.pop("run")
         if job.state != "Delivered" or edit.plan_hash != spec["hash"]:
             raise HTTPException(409, "Refresh the latest delivery before editing")

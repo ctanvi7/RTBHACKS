@@ -9,6 +9,10 @@ const assets = loadKit().then(
   () => false,
 );
 import { useMemo, useRef, useEffect, Component, type ReactNode } from "react";
+const computers = [
+  [-1.5, 1.32, 2],
+  [6, -3.13, 5],
+] as const;
 export const rooms = ["Brain", "Plan", "Court", "Founder", "Team", "Vault"];
 const coords = [
   [-6, -3],
@@ -295,6 +299,22 @@ function Stage(p: Props) {
         intensity={0.77}
       />
       <primitive object={model} />
+      {!p.landing &&
+        computers.map(([x, z, role]) => (
+          <mesh
+            key={role}
+            position={[x, 1.2, z]}
+            onClick={(e) => {
+              if (e.delta < 5) {
+                e.stopPropagation();
+                p.select(role + 6);
+              }
+            }}
+          >
+            <boxGeometry args={[2.1, 1.6, 1.2]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+        ))}
       <Contacts spots={spots} />
       {p.quality > 0 && <Glow lights={lights} />}
       {coords.map(([x, z], i) => (
@@ -833,6 +853,9 @@ function Software(p: Props) {
               label(x, 0.37, markerZ, rooms[i], ratio * 11.5);
             }
           });
+          computers.forEach(([x, z, role]) =>
+            targets.unshift({ ...point(x, 1.2, z), id: role + 6 }),
+          );
           people.forEach(({ x, z, i }) => {
             targets.unshift({ ...point(x, 1.5, z), id: i + 6 });
             if (p.active.includes(i) || p.focus === i + 6)

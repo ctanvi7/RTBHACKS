@@ -100,6 +100,7 @@ export type Mission = Brief & {
   log: EventRow[];
   state: string;
   live: boolean;
+  category?: "event" | "website" | "launch";
   mode?: "tools" | "openai";
   plan?: {
     summary: string;
