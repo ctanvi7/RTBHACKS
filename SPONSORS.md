@@ -36,3 +36,43 @@ Build the supplied Dockerfile. Mount a writable volume at /data for UID 10001. U
 - [OpenAI Agents SDK structured output](https://openai.github.io/openai-agents-python/ref/agent_output/)
 - [Fetch.ai ASI:One chat protocol and mailbox registration](https://innovationlab.fetch.ai/resources/docs/examples/chat-protocol/asi-compatible-uagents)
 - [Luxor Sandbox recipes](https://luxor.ai/docs/sandbox/recipes)
+
+## Windows setup and verification
+
+From the repository root in Command Prompt, after installing Node 24 and Python 3.12:
+
+```bat
+npm ci
+npm run build
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install -r requirements.txt
+copy .env.example .env
+python -m backend.doctor
+```
+
+Only copy the example if .env does not already exist. Edit .env locally. Never commit it. Doctor reports configuration presence, not provider availability. Explicitly opt into potentially billable probes:
+
+```bat
+python -m backend.doctor --probe openai --allow-cost
+python -m backend.doctor --probe luxor --allow-cost
+python -m uvicorn backend.local:app --host 127.0.0.1 --port 8000 --env-file .env
+```
+
+To run the mailbox with .env loaded, use a separate activated terminal:
+
+```bat
+python -c "from dotenv import load_dotenv; load_dotenv(); from backend.mailbox import main; main()"
+```
+
+Connect its inspector mailbox in Agentverse, authorise your actual sender address, and run plan, approve, status and bundle from ASI:One. A local protocol test does not prove external discovery. Keep screenshots and the release digest as evidence; do not share tokens or private traces.
+
+Run the full mission locally after a successful OpenAI probe:
+
+```bat
+set MISSION_MODE=openai
+set TRACE_DIR=../openai-proof
+python -c "from dotenv import load_dotenv; load_dotenv(); import runpy; runpy.run_module('tests.mission',run_name='__main__')"
+```
+
+Shelled development evidence must come from an actual Shelled session, not from this repository's existing feature list.
