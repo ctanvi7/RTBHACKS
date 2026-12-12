@@ -1,0 +1,15 @@
+node_modules
+dist
+.env
+*.db
+__pycache__
+.pytest_cache
+*.log
+.openai
+*.json.lock
+*_data.json
+*.pem
+*.key
+.env.*
+!.env.example
+.venv/

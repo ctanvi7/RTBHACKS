@@ -1,0 +1,1003 @@
+import { createRoot } from "react-dom/client";
+import { useState, useEffect, lazy, Suspense } from "react";
+import { HashRouter, useNavigate, useLocation } from "react-router-dom";
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { motion } from "motion/react";
+import {
+  House,
+  ArrowRight,
+  Play,
+  Rotate3D,
+  Mouse,
+  Users,
+  BookOpen,
+  Gift,
+  Inbox,
+  Settings,
+  Plus,
+  X,
+  Focus,
+  Pause,
+  PanelLeft,
+  History,
+  Check,
+  Download,
+  Snowflake,
+  ChevronRight,
+  ClipboardList,
+  ShieldCheck,
+} from "lucide-react";
+import {
+  blank,
+  staff,
+  roles,
+  steps,
+  colors,
+  ready,
+  entry,
+  deps,
+  fixture,
+  costs,
+  type Mission,
+  type Brief,
+} from "./mission";
+import { deliver, website } from "./files";
+import "@fontsource/dm-sans/latin-500.css";
+import "@fontsource/dm-sans/latin-700.css";
+import "@fontsource/fraunces/latin-500.css";
+import "./style.css";
+const World = lazy(() => import("./world"));
+const roomPages = [
+  "Company Brain",
+  "Plan",
+  "Quality Court",
+  "New mission",
+  "Employees",
+  "Deliverables",
+];
+const menu = [
+  "Office",
+  "Employees",
+  "Projects",
+  "Company Brain",
+  "Deliverables",
+  "Founder Inbox",
+  "Settings",
+];
+const icons = [House, Users, ClipboardList, BookOpen, Gift, Inbox, Settings];
+type Data = {
+  company: string;
+  team: number[];
+  notes: string;
+  jobs: Mission[];
+  names: string[];
+  palette: string[];
+  festive: boolean;
+  quality: number;
+  guest: boolean;
+};
+const initial: Data = {
+  company: "",
+  team: [0, 1, 2, 3, 4, 5],
+  jobs: [],
+  notes: "",
+  names: staff,
+  palette: colors,
+  festive: true,
+  quality: 1,
+  guest: false,
+};
+const useData = create<Data>()(persist(() => initial, { name: "tinycorp-v1" }));
+const update = useData.setState;
+function change(key: string, fn: (m: Mission) => Mission) {
+  update((d) => ({ jobs: d.jobs.map((j) => (j.key === key ? fn(j) : j)) }));
+}
+const current = (key: string) =>
+  useData.getState().jobs.find((j) => j.key === key)!;
+const activeRuns = new Set<string>();
+async function run(key: string) {
+  if (activeRuns.has(key)) return;
+  activeRuns.add(key);
+  try {
+    if (current(key).live) {
+      const response = await fetch("/api/v1/projects/" + key + "/stream");
+      if (
+        !response.ok ||
+        !response.headers.get("content-type")?.includes("text/event-stream")
+      )
+        throw Error("Server unavailable. Check the API and resume.");
+      let buf = "";
+      for await (const bytes of response.body!.pipeThrough(
+        new TextDecoderStream(),
+      ) as any) {
+        buf += bytes;
+        let parts = buf.split("\n\n");
+        buf = parts.pop()!;
+        for (let part of parts)
+          if (part.startsWith("data:")) {
+            const { log, state } = JSON.parse(part.slice(5));
+            change(key, (j) => ({ ...j, log, state }));
+          }
+      }
+      if (current(key).state === "Running")
+        throw Error("Connection lost. Resume to reconnect.");
+      return;
+    }
+    while (current(key).state === "Running") {
+      const m = current(key);
+      if (!m) return;
+      const ids = ready(m.log.map((e) => e.id));
+      if (!ids.length) {
+        change(key, (j) => ({
+          ...j,
+          state: "Delivered",
+          log: [...j.log, entry(-1, "Released to the delivery room")],
+        }));
+        break;
+      }
+      const batch = await Promise.all(
+        ids.map(async (i) => {
+          await new Promise((r) => setTimeout(r, 1800));
+          return entry(i, fixture(m, i, m.log));
+        }),
+      );
+      if (current(key).state === "Running")
+        change(key, (j) => ({ ...j, log: [...j.log, ...batch] }));
+    }
+  } catch (e) {
+    change(key, (j) => ({
+      ...j,
+      state: "Blocked",
+      log: [...j.log, entry(-1, String(e))],
+    }));
+  } finally {
+    activeRuns.delete(key);
+  }
+}
+function App() {
+  const d = useData(),
+    nav = useNavigate(),
+    landing = useLocation().pathname != "/office" || !d.company;
+  const [saving, busy] = useState(false);
+  const [page, show] = useState(""),
+    [focus, setFocus] = useState(-1),
+    [panels, toggle] = useState(true),
+    [pause, freeze] = useState(false),
+    [draft, edit] = useState<Brief>(blank),
+    [api, available] = useState(false),
+    [live, mode] = useState(false),
+    [error, warn] = useState(""),
+    [cursor, seek] = useState(0),
+    [reset, restart] = useState(0);
+  const m = d.jobs[0] as Mission | undefined,
+    missing = [0, 1, 2, 3, 4, 5].filter((i) => !d.team.includes(i)),
+    done = m?.log.filter((e) => e.id >= 0).map((e) => e.id) || [],
+    active = m?.state === "Running" ? ready(done) : [],
+    xp = d.jobs.filter((j) => j.state === "Delivered").length * 100;
+  const locked = d.jobs.some((j) => ["Running", "Paused"].includes(j.state));
+  useEffect(() => {
+    fetch("/api/v1/status")
+      .then((r) => r.json())
+      .then((r) => available(r.enabled))
+      .catch(() => {});
+    d.jobs.filter((j) => j.state === "Running").forEach((j) => run(j.key));
+  }, []);
+  function open(s: string) {
+    warn("");
+    show(s === "Office" ? "" : s);
+    if (s === "Office") {
+      setFocus(-1);
+      restart((n) => n + 1);
+    }
+    if (s === "Replay") seek(0);
+  }
+  function select(i: number) {
+    if (landing) return;
+    setFocus(i);
+    open(i < 6 ? roomPages[i] : "Profile");
+  }
+  function start(guest: boolean, name: string, notes: string) {
+    update({
+      company: name,
+      guest,
+      notes,
+    });
+    nav("/office");
+    open(guest ? "New mission" : "Office");
+  }
+  async function plan() {
+    if (saving) return;
+    busy(true);
+    try {
+      await submitPlan();
+    } finally {
+      busy(false);
+    }
+  }
+  async function submitPlan() {
+    if (!draft.goal.trim() || !draft.title.trim())
+      return warn("Enter an event name and brief.");
+    let job: Mission = {
+      ...draft,
+      notes: d.notes,
+      key: crypto.randomUUID(),
+      state: "Approval",
+      log: [entry(-1, "Event workflow prepared for founder approval")],
+      live,
+    };
+    if (live) {
+      try {
+        const res = await fetch("/api/v1/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...draft, notes: d.notes }),
+        });
+        if (!res.ok) throw Error();
+        job = { ...job, ...(await res.json()) };
+      } catch {
+        return warn(
+          "Could not create a live plan. Check server settings or use demo mode.",
+        );
+      }
+    }
+    update((s) => ({ jobs: [job, ...s.jobs] }));
+    open("Plan");
+  }
+  async function control(state: string) {
+    if (!m) return;
+    if (m.live) {
+      try {
+        let r = await fetch("/api/v1/projects/" + m.key, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state }),
+        });
+        if (!r.ok) throw Error();
+      } catch {
+        return warn(
+          "Server rejected the change. Check the connection and project status.",
+        );
+      }
+    }
+    change(m.key, (j) => ({
+      ...j,
+      state,
+      log: [
+        ...j.log,
+        entry(-1, state === "Running" ? "Founder authorised execution" : state),
+      ],
+    }));
+    if (state === "Running") {
+      open("Office");
+      run(m.key);
+    } else open("Plan");
+  }
+  const hire = (i: number) =>
+    update({
+      team: d.team.includes(i) ? d.team.filter((t) => t !== i) : [...d.team, i],
+    });
+  const title = (i: number) =>
+    d.names[i] + " · " + (active.includes(i) ? steps[i] : roles[i]);
+  const brand = (
+    <button
+      className="brand"
+      onClick={() => {
+        nav("/");
+        open("Office");
+      }}
+    >
+      <span>
+        <House size={23} />
+      </span>
+      TinyCorp
+    </button>
+  );
+  const timeline = (n: number) => (
+    <>
+      {m?.log
+        .slice(0, n)
+        .reverse()
+        .map((e, i) => (
+          <article key={i}>
+            <small>
+              {new Date(e.time).toLocaleTimeString()} ·{" "}
+              {d.names[e.id] || "Mission"}
+            </small>
+            <p>{e.info}</p>
+          </article>
+        ))}
+    </>
+  );
+  const cards = (ids: number[]) =>
+    ids.map((i) => (
+      <article key={i}>
+        <div className="row">
+          <button className="grow" onClick={() => select(i + 6)}>
+            <b className="dot" style={{ background: d.palette[i] }} />
+            {d.names[i]} · {roles[i]}
+          </button>
+          {i !== 0 && (
+            <button disabled={locked} onClick={() => hire(i)}>
+              {d.team.includes(i) ? "Remove" : "+ Hire"}
+            </button>
+          )}
+        </div>
+        <small>{steps[i] || "Roster only · no event tasks"}</small>
+      </article>
+    ));
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") open(page ? "" : "Office");
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [page]);
+  const idx = focus - 6;
+  const newBtn = (
+    <button className="primary" onClick={() => open("New mission")}>
+      <Plus /> New mission
+    </button>
+  );
+  return (
+    <main className={landing ? "home" : "hq"}>
+      <div className="stars" />
+      <div className="scene">
+        <Suspense fallback={<small>Opening headquarters…</small>}>
+          <World
+            key={reset}
+            landing={landing}
+            focus={focus}
+            select={select}
+            team={d.team}
+            active={active}
+            paused={pause}
+            quality={d.quality}
+            festive={d.festive}
+            labels={staff.map((_, i) => title(i))}
+            colors={d.palette}
+            meeting={m?.state === "Approval"}
+          />
+        </Suspense>
+      </div>
+      <header>
+        {brand}
+        {landing ? (
+          <>
+            <small className="season">
+              <Snowflake size={16} /> WINTER EDITION
+            </small>
+            <button
+              className="outline"
+              onClick={() =>
+                d.company ? nav("/office") : open("Build your company")
+              }
+            >
+              {d.company ? "Enter office" : "Get started"}{" "}
+              <ArrowRight size={17} />
+            </button>
+          </>
+        ) : (
+          <>
+            <nav>
+              {menu.map((s, i) => {
+                const Icon = icons[i];
+                return (
+                  <button
+                    title={s}
+                    aria-label={s}
+                    key={s}
+                    onClick={() => open(s)}
+                  >
+                    <Icon size={18} />
+                    <span>{s}</span>
+                    {s === "Founder Inbox" && m?.state === "Approval"
+                      ? " •"
+                      : ""}
+                  </button>
+                );
+              })}
+            </nav>
+            <small>
+              {d.company} · LV {1 + Math.floor(xp / 300)}
+            </small>
+          </>
+        )}
+      </header>
+      {landing ? (
+        <>
+          <section className="hero">
+            <small>
+              <i /> YOUR AI HEADQUARTERS
+            </small>
+            <h1>
+              One person.
+              <br />
+              <em>
+                An entire <br />
+                company.
+              </em>
+            </h1>
+            <p>
+              Hire a team, give them a mission, and watch them turn your idea
+              into real deliverables.
+            </p>
+            <div className="row">
+              <button
+                className="primary"
+                onClick={() =>
+                  d.company && !d.guest
+                    ? nav("/office")
+                    : open("Build your company")
+                }
+              >
+                {d.company && !d.guest ? "Enter office" : "Build your company"}{" "}
+                <ArrowRight size={19} />
+              </button>
+              <button
+                onClick={() =>
+                  d.company
+                    ? (nav("/office"), open("New mission"))
+                    : start(true, "Evergreen Studio", "")
+                }
+              >
+                <Play size={16} /> Explore demo
+              </button>
+            </div>
+          </section>
+          <footer>
+            <span>
+              <Snowflake size={16} /> Christmas Headquarters
+            </span>
+            <span>
+              <Rotate3D size={17} /> Drag to rotate <Mouse size={16} /> Scroll
+              to zoom
+            </span>
+          </footer>
+        </>
+      ) : (
+        <>
+          {panels && (
+            <>
+              <aside className="left glass">
+                <small>
+                  {m?.live ? "LIVE · SERVER" : "GUEST DEMO · LOCAL"}
+                </small>
+                <h3>{m?.title || d.company}</h3>
+                <p>
+                  {d.team.length} employees · {xp} XP
+                </p>
+                {m && (
+                  <>
+                    <button onClick={() => open("Plan")}>
+                      {m.state} · {done.length}/6 <ChevronRight size={16} />
+                    </button>
+                    <progress value={done.length} max="6" />
+                    {[0, 1, 3, 4, 2, 5].map((i) => (
+                      <button key={i} onClick={() => select(i + 6)}>
+                        <b
+                          className="dot"
+                          style={{
+                            background: active.includes(i)
+                              ? "#fed085"
+                              : done.includes(i)
+                                ? "#78deac"
+                                : "#627972",
+                          }}
+                        />
+                        {steps[i]}
+                      </button>
+                    ))}
+                  </>
+                )}
+                {m?.state === "Delivered" ? (
+                  <button
+                    className="primary"
+                    onClick={() => open("Deliverables")}
+                  >
+                    Open delivery <Gift />
+                  </button>
+                ) : (
+                  newBtn
+                )}
+              </aside>
+              <aside className="right glass">
+                <small>ACTIVITY LOG</small>
+                {active.map((i) => (
+                  <p key={i}>{title(i)}</p>
+                ))}
+                {m ? timeline(m.log.length) : <p>Assign an event to begin.</p>}
+              </aside>
+            </>
+          )}
+          <div className="dock glass">
+            {[
+              [Focus, "Overview", () => open("Office")],
+              [PanelLeft, "Panels", () => toggle(!panels)],
+              [pause ? Play : Pause, "Ambient motion", () => freeze(!pause)],
+              [ShieldCheck, "Quality Court", () => open("Quality Court")],
+              [History, "Replay", () => open("Replay")],
+              [Plus, "New mission", () => open("New mission")],
+            ].map(([Icon, s, fn]: any) => (
+              <button title={s} aria-label={s} key={s} onClick={fn}>
+                <Icon size={19} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {page && (
+        <div
+          className={"shade " + (page === "Profile" ? "profile" : "")}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) open("");
+          }}
+        >
+          <motion.section
+            role="dialog"
+            aria-label={page}
+            initial={{ y: 14, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            className="modal glass"
+          >
+            <div className="row">
+              <h2 className="grow">{page}</h2>
+              <button aria-label="Close" onClick={() => open("")}>
+                <X />
+              </button>
+            </div>
+            {page === "Build your company" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  start(
+                    false,
+                    String(f.get("name")).trim(),
+                    f.get("purpose") + " · " + f.get("goals"),
+                  );
+                }}
+              >
+                {d.guest && (
+                  <p>
+                    Your guest missions will stay in this workspace.
+                  </p>
+                )}
+                <label>
+                  Company name
+                  <input
+                    name="name"
+                    required
+                    pattern=".*\S.*"
+                    maxLength={50}
+                    placeholder="Evergreen Studio"
+                  />
+                </label>
+                <label>
+                  Purpose
+                  <select name="purpose">
+                    {[
+                      "Startup",
+                      "Student projects",
+                      "Creative studio",
+                      "Small business",
+                      "Personal productivity",
+                      "Custom",
+                    ].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Objectives and preferences
+                  <textarea name="goals" maxLength={900} />
+                </label>
+                <p>Christmas Headquarters · Choose your team</p>
+                {[1, 2, 3, 4, 5].map((i) => (
+                  <button type="button" key={i} onClick={() => hire(i)}>
+                    {d.team.includes(i) ? "✓" : "+"} {staff[i]}
+                  </button>
+                ))}
+                <button disabled={locked} className="primary">
+                  Enter office <ArrowRight />
+                </button>
+              </form>
+            )}
+            {page === "New mission" && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  plan();
+                }}
+              >
+                <small>
+                  EVENT PLANNING · {live ? "SERVER AI" : "DETERMINISTIC DEMO"}
+                </small>
+                <p>
+                  {api
+                    ? "AI uses your configured server."
+                    : "Live AI requires a configured server. Demo uses event templates and illustrative costs."}
+                </p>
+                {api && (
+                  <button type="button" onClick={() => mode(!live)}>
+                    Switch to {live ? "demo" : "server AI"}
+                  </button>
+                )}
+                <label>
+                  Event name
+                  <input
+                    required
+                    maxLength={75}
+                    value={draft.title}
+                    onChange={(e) => edit({ ...draft, title: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Brief
+                  <textarea
+                    required
+                    maxLength={3000}
+                    rows={5}
+                    value={draft.goal}
+                    onChange={(e) => {
+                      let goal = e.target.value;
+                      edit({
+                        ...draft,
+                        goal,
+                        people: +(
+                          goal
+                            .match(
+                              /([\d,]+) (?:college students|guests|students|people)/i,
+                            )?.[1]
+                            .replaceAll(",", "") || draft.people
+                        ),
+                        budget: +(
+                          goal.match(/₹\s*([\d,]+)/)?.[1].replaceAll(",", "") ||
+                          draft.budget
+                        ),
+                      });
+                    }}
+                  />
+                </label>
+                <div className="row">
+                  {(["people", "budget"] as const).map((k) => (
+                    <label key={k}>
+                      {k === "people" ? "Guests" : "Max budget (₹)"}
+                      <input
+                        type="number"
+                        min="1"
+                        max="10000000"
+                        required
+                        value={draft[k] || ""}
+                        onChange={(e) =>
+                          edit({ ...draft, [k]: +e.target.value })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                <p>Guest and budget fields take priority over the brief.</p>
+                <details>
+                  <summary>What if I change the budget?</summary>
+                  {costs(draft).map((c) => (
+                    <p key={c.label}>
+                      {c.label} · ₹{c.total}
+                    </p>
+                  ))}
+                  <p>
+                    ₹{(draft.budget / Math.max(1, draft.people)).toFixed(2)} per
+                    guest
+                  </p>
+                </details>
+                <button disabled={saving} className="primary">
+                  {saving ? "Preparing…" : "Review plan"} <ArrowRight />
+                </button>
+              </form>
+            )}
+            {page === "Employees" && cards(staff.map((_, i) => i))}
+            {page === "Profile" && idx >= 0 && (
+              <>
+                <p>{title(idx)}</p>
+                {cards([idx])}
+                <label>
+                  Name
+                  <input
+                    maxLength={24}
+                    value={d.names[idx]}
+                    onChange={(e) =>
+                      update({
+                        names: d.names.map((s, i) =>
+                          i === idx ? e.target.value : s,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <label>
+                  Outfit
+                  <input
+                    type="color"
+                    value={d.palette[idx]}
+                    onChange={(e) =>
+                      update({
+                        palette: d.palette.map((s, i) =>
+                          i === idx ? e.target.value : s,
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                {d.jobs.map((j) =>
+                  j.log
+                    .filter((e) => e.id === idx)
+                    .map((e) => (
+                      <article key={j.key}>
+                        {j.title}
+                        <p>{e.info}</p>
+                      </article>
+                    )),
+                )}
+                {newBtn}
+              </>
+            )}
+            {page === "Projects" && (
+              <>
+                {newBtn}
+                {d.jobs.map((j) => (
+                  <button
+                    key={j.key}
+                    onClick={() => {
+                      update({ jobs: [j, ...d.jobs.filter((x) => x !== j)] });
+                      open("Plan");
+                    }}
+                  >
+                    {j.title} · {j.state}
+                  </button>
+                ))}
+              </>
+            )}
+            {page === "Company Brain" && (
+              <>
+                <label>
+                  Company objectives and notes
+                  <textarea
+                    rows={5}
+                    maxLength={1000}
+                    value={d.notes}
+                    onChange={(e) => update({ notes: e.target.value })}
+                  />
+                </label>
+                <p>Saved on this device. New missions take a snapshot.</p>
+                {d.jobs.map((j) => (
+                  <article key={j.key}>
+                    {j.title}
+                    <p>{j.goal}</p>
+                  </article>
+                ))}
+              </>
+            )}
+            {page === "Settings" && (
+              <>
+                <label>
+                  Company name
+                  <input
+                    maxLength={50}
+                    value={d.company}
+                    onChange={(e) =>
+                      e.target.value.trim() &&
+                      update({ company: e.target.value })
+                    }
+                  />
+                </label>
+                <p>
+                  {d.company} · {xp} XP ·{" "}
+                  {xp ? "First delivery unlocked" : "Earn 100 XP per delivery"}
+                </p>
+                <label>
+                  Graphics
+                  <select
+                    value={d.quality}
+                    onChange={(e) => update({ quality: +e.target.value })}
+                  >
+                    {["Low", "Medium", "High"].map((x, i) => (
+                      <option value={i} key={x}>
+                        {x}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button onClick={() => update({ festive: !d.festive })}>
+                  Snow & lights · {d.festive ? "On" : "Off"}
+                </button>
+                <p>
+                  {api
+                    ? "Live server available"
+                    : "Demo only · AI server unavailable"}
+                </p>
+              </>
+            )}
+            {page === "Founder Inbox" &&
+              (d.jobs.some((j) => ["Approval", "Blocked"].includes(j.state)) ? (
+                d.jobs
+                  .filter((j) => ["Approval", "Blocked"].includes(j.state))
+                  .map((j) => (
+                    <button
+                      key={j.key}
+                      onClick={() => {
+                        update({ jobs: [j, ...d.jobs.filter((x) => x !== j)] });
+                        open("Plan");
+                      }}
+                    >
+                      {j.title} · {j.state}
+                    </button>
+                  ))
+              ) : (
+                <p>No pending decisions.</p>
+              ))}
+            {["Plan", "Quality Court", "Replay", "Deliverables"].includes(
+              page,
+            ) &&
+              (!m ? (
+                <>{newBtn}</>
+              ) : (
+                <>
+                  <h3>{m.title}</h3>
+                  <small>
+                    {m.state} · {m.people} guests · ₹{m.budget}
+                  </small>
+                  {page === "Plan" && (
+                    <>
+                      <p>{m.goal}</p>
+                      {m.live && <p>{m.log[0]?.info}</p>}
+                      {[0, 1, 3, 4, 2, 5].map((i) => (
+                        <article key={i}>
+                          <b>
+                            {done.includes(i) ? "✓ " : ""}
+                            {d.names[i]} · {steps[i]}
+                          </b>
+                          <p>
+                            {deps[i].length
+                              ? "Needs " +
+                                deps[i].map((x) => d.names[x]).join(", ")
+                              : "Starts after approval"}
+                          </p>
+                          {m.log.find((e) => e.id === i)?.info}
+                        </article>
+                      ))}
+                      {missing.length > 0 && m.state === "Approval" && (
+                        <>
+                          <p>Hire these required specialists</p>
+                          {cards(missing)}
+                        </>
+                      )}
+                      {m.state === "Approval" && (
+                        <button
+                          className="primary"
+                          disabled={!!missing.length || locked}
+                          onClick={() => control("Running")}
+                        >
+                          <Check /> Approve & start
+                        </button>
+                      )}
+                      {m.state === "Running" && (
+                        <button onClick={() => control("Paused")}>Pause</button>
+                      )}
+                      {m.state === "Paused" && (
+                        <button onClick={() => control("Running")}>
+                          Resume
+                        </button>
+                      )}
+                      {!["Cancelled", "Delivered"].includes(m.state) && (
+                        <button onClick={() => control("Cancelled")}>
+                          Cancel mission
+                        </button>
+                      )}
+                      {m.state === "Blocked" && (
+                        <>
+                          <p>{m.log.at(-1)?.info}</p>
+                          {m.live && (
+                            <button
+                              onClick={() => {
+                                open("Office");
+                                run(m.key);
+                              }}
+                            >
+                              Reconnect to server
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              edit({
+                                title: m.title,
+                                people: m.people,
+                                budget: m.budget,
+                                goal: m.goal,
+                                notes: m.notes,
+                              });
+                              open("New mission");
+                            }}
+                          >
+                            Revise as new mission
+                          </button>
+                        </>
+                      )}
+                      {m.state === "Delivered" && (
+                        <button onClick={() => open("Deliverables")}>
+                          Open delivery
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {page === "Quality Court" && (
+                    <p>
+                      {m.log.find((e) => e.id === 5)?.info ||
+                        (m.state === "Blocked"
+                          ? m.log.at(-1)?.info
+                          : "Review pending")}
+                    </p>
+                  )}
+                  {page === "Replay" && (
+                    <>
+                      <input
+                        aria-label="Event"
+                        type="range"
+                        min={0}
+                        max={m.log.length - 1}
+                        value={cursor}
+                        onChange={(e) => seek(+e.target.value)}
+                      />
+                      <button onClick={() => seek((cursor + 1) % m.log.length)}>
+                        Next event · {cursor + 1}/{m.log.length}
+                      </button>
+                      {timeline(cursor + 1)}
+                    </>
+                  )}
+                  {page === "Deliverables" &&
+                    (m.state === "Delivered" ? (
+                      <>
+                        {[
+                          "bundle.zip",
+                          "budget.xlsx",
+                          "report.docx",
+                          "brand.svg",
+                          "index.html",
+                        ].map((file) => (
+                          <button
+                            key={file}
+                            onClick={() =>
+                              deliver(m, file).catch(() =>
+                                warn(
+                                  "Download failed. Retry after checking connectivity.",
+                                ),
+                              )
+                            }
+                          >
+                            <Download size={17} />
+                            {file}
+                          </button>
+                        ))}
+                        <iframe
+                          title="Registration preview"
+                          sandbox="allow-scripts"
+                          srcDoc={website(m)}
+                        />
+                      </>
+                    ) : (
+                      <button onClick={() => open("Plan")}>
+                        View pending plan
+                      </button>
+                    ))}
+                </>
+              ))}
+            {error && <p role="alert">{error}</p>}
+          </motion.section>
+        </div>
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  <HashRouter>
+    <App />
+  </HashRouter>,
+);
