@@ -9,6 +9,8 @@ RUN npm run build
 
 FROM python:3.12-slim
 WORKDIR /app
+ARG INSTALL_LUXOR=0
+RUN if [ "$INSTALL_LUXOR" = "1" ]; then apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && curl -fsSL https://luxor.ai/install.sh -o /tmp/luxor-install.sh && sh /tmp/luxor-install.sh && install -m 0755 /root/.local/bin/luxor /usr/local/bin/luxor && luxor --version && rm -f /tmp/luxor-install.sh && rm -rf /var/lib/apt/lists/*; fi
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && useradd -m -u 10001 tinycorp && mkdir /data && chown tinycorp /data
 COPY backend backend
