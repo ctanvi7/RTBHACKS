@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from uuid import uuid4
 from pathlib import Path
+import logging
 from tempfile import TemporaryDirectory
 from .contracts import Problem
 
@@ -22,11 +23,15 @@ async def verify(role, raw, emit, page=None):
     if len(raw) > 64000:
         raise Problem("workstation_file_limit")
     name = "tinycorp-" + uuid4().hex
+    # Preserve the CLI runtime search path, but never forward other API keys.
     env = {
-        "PATH": os.defpath,
-        "HOME": os.environ["HOME"],
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(Path.home()),
         "LUXOR_API_KEY": os.environ["LUXOR_API_KEY"],
     }
+    for key in ("USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "PATHEXT"):
+        if key in os.environ:
+            env[key] = os.environ[key]
 
     async def call(*args, timeout=90):
         result = await asyncio.to_thread(
@@ -40,6 +45,7 @@ async def verify(role, raw, emit, page=None):
             raise Problem("luxor_" + args[0] + "_failed")
         return result.stdout.decode().strip()
 
+    primary_error = None
     try:
         await call(
             "create",
@@ -122,6 +128,16 @@ async def verify(role, raw, emit, page=None):
                 session=name, file=filename, operation="sha256sum", stdout=output[:400]
             ),
         )
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        await call("terminate", "--session", name, timeout=30)
-        emit("workstation", dict(session=name, operation="terminated"))
+        try:
+            await call("terminate", "--session", name, timeout=30)
+        except Exception:
+            emit("workstation", dict(session=name, operation="cleanup_failed"))
+            logging.getLogger(__name__).warning("Luxor cleanup failed; VM lifetime limit applies")
+            if primary_error is None:
+                raise Problem("luxor_cleanup_failed") from None
+        else:
+            emit("workstation", dict(session=name, operation="terminated"))
