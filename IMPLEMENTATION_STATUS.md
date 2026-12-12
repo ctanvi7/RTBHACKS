@@ -44,3 +44,7 @@ AgentChatProtocol command handling passed an integration test through the schedu
 The protected FastAPI entrypoint passed authentication, cross-company isolation and origin checks using a local test client. A Dockerfile serves the frontend and API together behind TLS with a persistent volume. No Python hosting account or public backend endpoint was provisioned. The existing hosted site serves demo mode. The container image and real reverse proxy remain unverified. See [integration setup](SPONSORS.md).
 
 This pass exercised the official SDK transport against a controlled response and added sponsor-boundary tests alongside the existing Python and Node suites. Browser screenshots at desktop and phone sizes confirmed the office renders after the mobile framing adjustment. Max and Nova's computer targets are connected in the WebGL and software renderers. Lighting and character animation retain the previously tested implementation.
+
+## Submission-readiness follow-up
+
+Added secret-safe configuration diagnostics, explicit OpenAI and Luxor smoke probes, documented sponsor variables and Windows setup, and adjusted Luxor subprocess environment and cleanup error handling. These follow-up changes were source-reviewed, not executed against live services. All external provider, hosting and Shelled evidence blockers above remain open.
