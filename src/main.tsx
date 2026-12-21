@@ -362,6 +362,7 @@ function App() {
         if (!memory.version && d.notes.trim()) await saveBrain();
         const res = await fetch("/api/v1/projects", {
           method: "POST",
+          signal: AbortSignal.timeout(50000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...draft,
@@ -376,7 +377,7 @@ function App() {
         await checked(res);
         job = { ...job, ...(await res.json()) };
       } catch (e) {
-        return warn(String(e));
+        return warn(e instanceof DOMException && e.name === "TimeoutError" ? "Planning timed out. Try again or select Local tools; no AI result was fabricated." : String(e));
       }
     }
     update((s) => ({ jobs: [job, ...s.jobs] }));
