@@ -61,3 +61,10 @@ Quality Court records the sandbox evidence in qa.json and the mission log. A rea
 The current scheduler generates static HTML pages and a fixed inline registration-preview script. It does not yet generate a general-purpose student expense-tracker application or arbitrary Python/JavaScript projects. The Luxor integration tests the generated HTML artifact that the existing product actually produces; the suggested expense-tracker mission remains a broader product capability, not a verified end-to-end scenario.
 
 For live verification, configure LUXOR_API_KEY with an lx_ Workspace key (or legacy tk_ key), set TINY_LUXOR_ENABLED=1 in a trusted backend environment, install requirements.txt, run python -m backend.doctor --probe luxor --allow-cost, then execute a real mission and retain its actual audit, sandbox ID, output, and test results. Never include keys or private environment details in sponsor evidence.
+
+
+## V4 regression verification
+
+The V4 branch CI run 50788160420 completed successfully: 11 Node tests passed, the TypeScript production build passed, all 33 Python tests passed, and backend configuration diagnostics passed. The diagnostics confirmed the SDK was installed in CI but Luxor execution was disabled and no Workspace API key was configured. Therefore this CI run verifies the adapter and Quality Court behavior using SDK fixtures; it is not a live Luxor Sandbox run.
+
+The npm install step also reported one high-severity dependency advisory. It was not changed as part of this isolated sandbox integration and should be reviewed separately.
