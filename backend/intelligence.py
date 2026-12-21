@@ -8,9 +8,40 @@ from hashlib import sha256
 from .contracts import REQUIRED, ROLES
 
 MAX = 10_000_000
-AMOUNT = r"(?:₹|INR\s*)\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?![\d,.])"
-MIN = re.compile(r"\b(?:minimum budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at least|no less than))\s*" + AMOUNT, re.I)
-MAXIMUM = re.compile(r"\b(?:maximum budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at most|no more than))\s*" + AMOUNT, re.I)
+# Shelled Omni generated the whole-clause extraction; require explicit INR
+# currency and preserve existing unambiguous minimum/maximum wording.
+AMOUNT = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})"
+BOUND_RE = re.compile(
+    rf"^\s*(?:(?:minimum\s+budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at\s+least|no\s+less\s+than)|budget\s+minimum)"
+    rf"\s*:?\s*(?:INR|₹)\s*(?P<lower_amount>{AMOUNT})|"
+    rf"(?:maximum\s+budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at\s+most|no\s+more\s+than)|budget\s+maximum)"
+    rf"\s*:?\s*(?:INR|₹)\s*(?P<upper_amount>{AMOUNT}))\s*\.?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _parse_amount(value: str) -> int | None:
+    digits = value.replace(",", "").lstrip("0") or "0"
+    if len(digits) > 8:
+        return None
+    amount = int(digits)
+    return amount if amount <= MAX else None
+
+
+def explicit_budget_bounds(goal: str) -> tuple[list[int], list[int]]:
+    """Extract only complete explicit INR budget clauses, not prose fragments."""
+    lowers, uppers = [], []
+    clauses = re.split(r"\n|;|(?<=\.)\s+", goal)
+    for clause in clauses:
+        match = BOUND_RE.fullmatch(clause)
+        if not match:
+            continue
+        for name, target in (("lower_amount", lowers), ("upper_amount", uppers)):
+            if match.group(name) is not None:
+                amount = _parse_amount(match.group(name))
+                if amount is not None:
+                    target.append(amount)
+    return lowers, uppers
 
 
 def safe(value):
@@ -71,8 +102,7 @@ def analyze(brief: dict, plan: dict) -> dict:
             "Confirm cost estimates, reduce scope, or acknowledge this uncertainty.", [4], [4])
 
     goal = brief.get("goal") if isinstance(brief.get("goal"), str) else ""
-    lower = [int(m.group(1).replace(",", "")) for m in MIN.finditer(goal)]
-    upper = [int(m.group(1).replace(",", "")) for m in MAXIMUM.finditer(goal)]
+    lower, upper = explicit_budget_bounds(goal)
     caps = upper + ([budget] if positive(budget) else [])
     if lower and caps and max(lower) > min(caps):
         add("CONTRADICTORY_BUDGET_BOUNDS", "contradiction", "blocking", "Contradictory budget limits",

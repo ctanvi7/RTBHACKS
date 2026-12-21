@@ -30,9 +30,33 @@ async function digest(value: unknown) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(value)));
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2,"0")).join("");
 }
-const amount = String.raw`(?:₹|INR\s*)\s*(\d{1,3}(?:,\d{2,3})+|\d+)(?![\d,.])`;
-const bounds = (goal: string, prefix: string) =>
-  [...goal.matchAll(new RegExp(prefix + amount, "gi"))].map(m => Number(m[1].replaceAll(",", "")));
+// Shelled Omni whole-clause parser, adapted to require explicit INR currency.
+const MAX_BUDGET = 10_000_000;
+const AMOUNT = String.raw`(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3})`;
+const BOUND_RE = new RegExp(
+  String.raw`^\s*(?:(?:minimum\s+budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at\s+least|no\s+less\s+than)|budget\s+minimum)\s*:?\s*(?:INR|₹)\s*(?<lowerAmount>${AMOUNT})|(?:maximum\s+budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at\s+most|no\s+more\s+than)|budget\s+maximum)\s*:?\s*(?:INR|₹)\s*(?<upperAmount>${AMOUNT}))\s*\.?\s*$`,
+  "i",
+);
+function parseAmount(value: string): number | null {
+  const amount = Number(value.replace(/,/g, ""));
+  return Number.isSafeInteger(amount) && amount <= MAX_BUDGET ? amount : null;
+}
+export function explicitBudgetBounds(goal: string): [number[], number[]] {
+  const lowers: number[] = [], uppers: number[] = [];
+  for (const clause of goal.split(/\n|;|(?<=\.)\s+/)) {
+    const match = BOUND_RE.exec(clause);
+    if (!match?.groups) continue;
+    const {lowerAmount, upperAmount} = match.groups;
+    if (lowerAmount !== undefined) {
+      const amount = parseAmount(lowerAmount);
+      if (amount !== null) lowers.push(amount);
+    } else if (upperAmount !== undefined) {
+      const amount = parseAmount(upperAmount);
+      if (amount !== null) uppers.push(amount);
+    }
+  }
+  return [lowers, uppers];
+}
 export async function analyze(brief: Dict, plan: Dict, requiredEdges = required): Promise<Intelligence> {
   const findings: Finding[] = [];
   function add(code: string, category: string, severity: Severity, title: string,
@@ -57,8 +81,7 @@ export async function analyze(brief: Dict, plan: Dict, requiredEdges = required)
       [`Budget: INR ${budget}.`, ...(event ? [`Attendance: ${people}.`, "Review threshold: INR 50 per person."] : ["Review threshold: INR 1000 total."])],
       "Confirm cost estimates, reduce scope, or acknowledge this uncertainty.", [4],[4]);
   const goal = typeof brief.goal === "string" ? brief.goal : "";
-  const lower = bounds(goal, String.raw`\b(?:minimum budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at least|no less than))\s*`);
-  const upper = bounds(goal, String.raw`\b(?:maximum budget(?:\s+of)?|budget(?:\s+of)?\s+(?:at most|no more than))\s*`);
+  const [lower, upper] = explicitBudgetBounds(goal);
   const caps = [...upper, ...(positive(budget) ? [budget] : [])];
   if (lower.length && caps.length && Math.max(...lower) > Math.min(...caps))
     add("CONTRADICTORY_BUDGET_BOUNDS","contradiction","blocking","Contradictory budget limits",

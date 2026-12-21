@@ -20,6 +20,19 @@ def cases():
     yield "invalid budget", {**BRIEF, "budget": 0}, PLAN, "blocked", "INVALID_BUDGET"
     yield "boolean budget", {**BRIEF, "budget": True}, PLAN, "blocked", "INVALID_BUDGET"
     yield "contradiction", {**BRIEF, "goal": "Minimum budget ₹30,000; maximum budget ₹25,000."}, PLAN, "blocked", "CONTRADICTORY_BUDGET_BOUNDS"
+    # Shelled Omni parser regression cases, including conservative non-blocking.
+    for label, goal, status in [
+        ("terminal minimum", "Plan the event. Minimum budget: ₹30,000.", "blocked"),
+        ("explicit terminal maximum", "Minimum budget INR 20000; maximum budget INR 15000.", "blocked"),
+        ("Indian grouping", "Budget at least INR 1,00,000.", "blocked"),
+        ("negated bound", "Do not impose a minimum budget INR 30000.", "ready"),
+        ("hypothetical bound", "Hypothetical minimum budget INR 30000.", "ready"),
+        ("decimal bound", "Minimum budget INR 30000.50.", "ready"),
+        ("malformed grouping", "Minimum budget INR 30,00,0.", "ready"),
+        ("trailing commentary", "Minimum budget INR 30000 if sponsor funding arrives.", "ready"),
+        ("currency unspecified", "Minimum budget 30000.", "ready"),
+    ]:
+        yield label, {**BRIEF, "goal": goal}, PLAN, status, "CONTRADICTORY_BUDGET_BOUNDS" if status == "blocked" else "BUDGET_EVIDENCE_LIMIT"
     yield "large event", {**BRIEF, "people": 1000, "budget": 100000}, PLAN, "review", "LARGE_EVENT_COORDINATION"
     yield "checkpoint", {**BRIEF, "review_brand": True}, PLAN, "ready", "FOUNDER_CHECKPOINT"
     for label, role, deps, code in [

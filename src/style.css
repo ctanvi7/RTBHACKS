@@ -673,4 +673,4 @@ aside article p {
 .preflight-ack { display: flex !important; align-items: flex-start; gap: 8px; padding: 10px 0; }
 .preflight-ack input { width: auto !important; flex: none; margin: 3px 0; }
 .preflight-ack span { font-size: 13px; }
-@media (max-width: 760px) { .preflight { padding: 10px; } .preflight header { display: block; } .preflight-status { display: inline-block; margin-top: 5px; } }
+@media (max-width: 760px) { .preflight { padding: 10px; } .preflight header { display: block; } .preflight-status { display: inline-block; margin-top: 5px; } .hq .preflight header small { display: block; } }
