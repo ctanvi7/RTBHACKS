@@ -32,6 +32,7 @@ from .contracts import (
     utc,
 )
 from .team import Team
+from .intelligence import analyze, approval_error
 from .projects import CAPABILITIES, NAMES
 from .contracts import FILES
 from .workflow import (
@@ -113,6 +114,7 @@ class Command(Strict):
     state: Literal["Running", "Paused", "Cancelled"]
     team: list[int] = Field(max_length=13)
     plan_hash: str
+    intelligence_ack: str | None = None
 
 
 class Note(Strict):
@@ -233,6 +235,7 @@ def snapshot(job):
         log=job.log,
         plan=spec.get("plan"),
         plan_hash=spec.get("hash", ""),
+        intelligence=spec.get("intelligence"),
         missing=spec["missing"],
         done=sorted(map(int, done)),
         active=sorted(active) if job.state == "Running" else [],
@@ -592,6 +595,7 @@ async def plan(brief: Brief, req: Request):
                 gap["output"] = NAMES[gap["role"]]
         spec["missing"] = [gap["role"] for gap in spec["gaps"]]
         spec["hash"] = digest(canonical([data, spec["plan"], spec["knowledge"]]))
+        spec["intelligence"] = analyze(data, spec["plan"])
         job.brief = {**data, "run": spec}
         job.state = "Approval"
         record(
@@ -630,6 +634,16 @@ async def control(key: str, cmd: Command, req: Request):
             if job.brief["mode"] == "openai" and not app.state.ai:
                 raise HTTPException(503, "AI provider credentials missing")
             if job.state == "Approval":
+                report = spec.get("intelligence")
+                if report is not None:
+                    if len(set(cmd.team)) != len(cmd.team) or set(cmd.team) != set(job.brief["team"]):
+                        raise HTTPException(409, "Team changed. Review a fresh mission plan.")
+                    current = analyze({k: v for k, v in job.brief.items() if k != "run"}, spec["plan"])
+                    reason = approval_error(report, current, cmd.intelligence_ack)
+                    if reason:
+                        raise HTTPException(409, reason)
+                    if report["status"] == "review":
+                        spec = {**spec, "intelligence_ack": report["report_digest"]}
                 record(
                     job,
                     "approved",
@@ -637,6 +651,7 @@ async def control(key: str, cmd: Command, req: Request):
                     plan_hash=cmd.plan_hash,
                     roster=cmd.team,
                     actor_id=job.owner[:10],
+                    intelligence_ack=spec.get("intelligence_ack"),
                 )
                 if job.brief.get("review_brand"):
                     decision = request(Plan.model_validate(spec["plan"]))
