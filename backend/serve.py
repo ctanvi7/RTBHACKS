@@ -12,7 +12,13 @@ def mailbox_environment():
     if os.getenv("TINY_MAILBOX_ENABLED") != "1":
         return None
 
-    seed = os.getenv("TINY_MAILBOX_SEED") or os.getenv("AGENT_SEED", "")
+    # TINY_AGENT_SEED is the legacy CEO identity; retain it before falling back
+    # to the generic uAgents variable so existing Agentverse identity is reused.
+    seed = (
+        os.getenv("TINY_MAILBOX_SEED")
+        or os.getenv("TINY_AGENT_SEED")
+        or os.getenv("AGENT_SEED", "")
+    )
     senders = [
         sender.strip()
         for sender in os.getenv("TINY_MAILBOX_SENDERS", "").split(",")
@@ -24,7 +30,7 @@ def mailbox_environment():
 
     missing = []
     if len(seed) < 32:
-        missing.append("a stable TINY_MAILBOX_SEED or AGENT_SEED")
+        missing.append("a stable TINY_AGENT_SEED or TINY_MAILBOX_SEED")
     if not senders or not all(sender.startswith("agent1") for sender in senders):
         missing.append("an explicit TINY_MAILBOX_SENDERS Agentverse allowlist")
     if not company or not token:
@@ -41,6 +47,7 @@ def mailbox_environment():
         return None
 
     env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env["TINY_MAILBOX_SEED"] = seed
     # The public middleware requires the exact HTTPS origin and Origin header.
     env["TINY_BASE_URL"] = origin.rstrip("/")
     env["TINY_MAILBOX_SENDERS"] = ",".join(senders)
