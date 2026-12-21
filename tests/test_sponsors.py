@@ -22,47 +22,49 @@ class ChatClient:
 
 class SponsorBoundary(unittest.IsolatedAsyncioTestCase):
     async def test_chat_to_release(self):
-        with (
-            TemporaryDirectory() as tmp,
-            patch.object(
-                main, "engine", create_engine("sqlite:///" + tmp + "/test.db")
-            ),
-            TestClient(main.app) as client,
-        ):
-            client.get("/api/v1/status")
-            chat = ChatClient(client)
-            for category in ("event", "website", "launch"):
-                with patch.object(
-                    projects,
-                    "research",
-                    AsyncMock(
-                        return_value=[
-                            dict(
-                                title="Solar energy",
-                                url="https://en.wikipedia.org/wiki/Solar_energy",
-                            )
-                        ]
-                    ),
+        with TemporaryDirectory() as tmp:
+            eng = create_engine("sqlite:///" + tmp + "/test.db")
+            try:
+                with (
+                    patch.object(main, "engine", eng),
+                    TestClient(main.app) as client,
                 ):
-                    job = json.loads(
-                        await dispatch(
-                            chat, "plan " + json.dumps({**BRIEF, "category": category})
-                        )
-                    )
-                    key = job["project"]
-                    await dispatch(
-                        chat, "approve " + key + " " + job["approval_digest"]
-                    )
-                    client.get("/api/v1/projects/" + key + "/stream")
-                    status = json.loads(await dispatch(chat, "status " + key))
-                    self.assertEqual(status["state"], "Delivered")
-                    self.assertIn(
-                        "sha256", json.loads(await dispatch(chat, "bundle " + key))
-                    )
-                    if category != "event":
-                        self.assertIn("sources.json", status["files"])
-                    else:
-                        self.assertIn("budget.xlsx", status["files"])
+                    client.get("/api/v1/status")
+                    chat = ChatClient(client)
+                    for category in ("event", "website", "launch"):
+                        with patch.object(
+                            projects,
+                            "research",
+                            AsyncMock(
+                                return_value=[
+                                    dict(
+                                        title="Solar energy",
+                                        url="https://en.wikipedia.org/wiki/Solar_energy",
+                                    )
+                                ]
+                            ),
+                        ):
+                            job = json.loads(
+                                await dispatch(
+                                    chat, "plan " + json.dumps({**BRIEF, "category": category})
+                                )
+                            )
+                            key = job["project"]
+                            await dispatch(
+                                chat, "approve " + key + " " + job["approval_digest"]
+                            )
+                            client.get("/api/v1/projects/" + key + "/stream")
+                            status = json.loads(await dispatch(chat, "status " + key))
+                            self.assertEqual(status["state"], "Delivered")
+                            self.assertIn(
+                                "sha256", json.loads(await dispatch(chat, "bundle " + key))
+                            )
+                            if category != "event":
+                                self.assertIn("sources.json", status["files"])
+                            else:
+                                self.assertIn("budget.xlsx", status["files"])
+            finally:
+                eng.dispose()
 
     def test_sdk_contracts(self):
         from agents.agent_output import AgentOutputSchema
