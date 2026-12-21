@@ -133,11 +133,47 @@ async def execute(role, payload, inputs, read, advice, review):
             for c in checks
             if not c["passed"]
         ]
+        execution = inputs[2].data.get(
+            "sandbox_execution", {"status": "not_executed"}
+        )
+        execution_status = execution.get("status", "not_executed")
+        if execution_status in ("passed", "failed", "timed_out"):
+            checks.append(
+                dict(
+                    role=2,
+                    check="Luxor sandbox execution",
+                    passed=execution_status == "passed",
+                    status=execution_status,
+                )
+            )
+        else:
+            checks.append(
+                dict(
+                    role=2,
+                    check="Luxor sandbox execution",
+                    passed=None,
+                    status=execution_status,
+                )
+            )
+        if execution_status in ("failed", "timed_out"):
+            issues.append(
+                dict(
+                    target=2,
+                    correction="Fix the generated HTML and pass the Luxor sandbox execution tests.",
+                )
+            )
         if review:
             issues.extend(x.model_dump() for x in review.issues)
-        summary = f"{sum(x['passed'] for x in checks)}/{len(checks)} file checks passed"
+        passed = sum(x["passed"] is True for x in checks)
+        summary = (
+            f"{passed}/{len(checks)} checks passed · Luxor execution {execution_status}"
+        )
         data = dict(
-            checks=checks, issues=issues, review=review.findings if review else None
+            checks=checks,
+            issues=issues,
+            review=review.findings if review else None,
+            sandbox_execution=execution,
+            execution_verified=execution_status == "passed",
         )
         raw = canonical(data)
     else:

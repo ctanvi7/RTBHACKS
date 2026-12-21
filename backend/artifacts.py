@@ -415,6 +415,33 @@ def inspect(b, inputs, read):
         and len(page.xpath("//input[@required]")) == 1,
         "local-only form and trusted script",
     )
+    execution = inputs[2].data.get("sandbox_execution", {"status": "not_executed"})
+    execution_status = execution.get("status", "not_executed")
+    if execution_status in ("passed", "failed", "timed_out"):
+        checks.append(
+            dict(
+                role=2,
+                passed=execution_status == "passed",
+                check="Luxor sandbox execution",
+                status=execution_status,
+            )
+        )
+    else:
+        checks.append(
+            dict(
+                role=2,
+                passed=None,
+                check="Luxor sandbox execution",
+                status=execution_status,
+            )
+        )
+    if execution_status in ("failed", "timed_out"):
+        issues.append(
+            Issue(
+                target=2,
+                correction="Fix the generated HTML and pass the Luxor sandbox execution tests.",
+            )
+        )
     return issues, checks
 
 
@@ -450,7 +477,15 @@ def tool(role, b, inputs, read, advice="", review=None):
         issues, checks = inspect(b, inputs, read)
         if review:
             issues.extend(review.issues)
-        summary = f"{sum(c['passed'] for c in checks)}/{len(checks)} file checks passed"
+        execution = inputs[2].data.get(
+            "sandbox_execution", {"status": "not_executed"}
+        )
+        passed = sum(c["passed"] is True for c in checks)
+        execution_status = execution.get("status", "not_executed")
+        summary = (
+            f"{passed}/{len(checks)} checks passed · "
+            f"Luxor execution {execution_status}"
+        )
         if review:
             summary += "\n" + review.findings
         for issue in issues:
@@ -459,6 +494,8 @@ def tool(role, b, inputs, read, advice="", review=None):
             checks=checks,
             issues=[i.model_dump() for i in issues],
             review=review.findings if review else None,
+            sandbox_execution=execution,
+            execution_verified=execution_status == "passed",
         )
         raw = canonical(data)
     else:

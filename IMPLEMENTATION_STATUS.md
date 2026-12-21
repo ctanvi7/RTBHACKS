@@ -48,3 +48,23 @@ This pass exercised the official SDK transport against a controlled response and
 ## Submission-readiness follow-up
 
 Added secret-safe configuration diagnostics, explicit OpenAI and Luxor smoke probes, documented sponsor variables and Windows setup, and adjusted Luxor subprocess environment and cleanup error handling. These follow-up changes were source-reviewed, not executed against live services. All external provider, hosting and Shelled evidence blockers above remain open.
+
+
+## V4 Luxor Sandbox execution
+
+The V4 adapter uses the official Luxor Python SDK (luxor-ai 1.9.1) rather than shelling out to an assumed CLI interface. It runs the generated static HTML artifact in a disposable, five-minute VM with one vCPU, 1 GiB memory, and inbound/outbound networking disabled. The SDK transfers the artifact and test harness, executes a local HTTP and inline-JavaScript interaction smoke test, and returns stdout, stderr, exit status, and duration. The SDK context manager terminates the session.
+
+Quality Court records the sandbox evidence in qa.json and the mission log. A real failed or timed-out execution targets the HTML-producing specialist for the existing bounded revision cycle. unavailable and not_executed remain explicit non-verification states. Only a real passed sandbox result sets execution_verified=true.
+
+**Live sponsor evidence is pending.** The CI runner installed the pinned Luxor SDK, but no Luxor Workspace API key was configured and TINY_LUXOR_ENABLED remained disabled. No live sandbox ID, output, or passing execution is claimed here. The new unit tests use a controlled SDK fixture to test success, non-zero exit, command timeout, readiness failure, missing credentials, disabled execution, and Quality Court evidence handling. Those tests are not a substitute for a real Luxor run.
+
+The current scheduler generates static HTML pages and a fixed inline registration-preview script. It does not yet generate a general-purpose student expense-tracker application or arbitrary Python/JavaScript projects. The Luxor integration tests the generated HTML artifact that the existing product actually produces; the suggested expense-tracker mission remains a broader product capability, not a verified end-to-end scenario.
+
+For live verification, configure LUXOR_API_KEY with an lx_ Workspace key (or legacy tk_ key), set TINY_LUXOR_ENABLED=1 in a trusted backend environment, install requirements.txt, run python -m backend.doctor --probe luxor --allow-cost, then execute a real mission and retain its actual audit, sandbox ID, output, and test results. Never include keys or private environment details in sponsor evidence.
+
+
+## V4 regression verification
+
+The final V4 branch CI run 50788839478 completed successfully: 11 Node tests passed, the TypeScript production build passed, all 33 Python tests passed, and backend configuration diagnostics passed. The diagnostics confirmed the SDK was installed in CI but Luxor execution was disabled and no Workspace API key was configured. See https://github.com/ctanvi7/RTBHACKS/actions/runs/50788839478. Therefore this CI run verifies the adapter and Quality Court behavior using SDK fixtures; it is not a live Luxor Sandbox run.
+
+The npm install step also reported one high-severity dependency advisory. It was not changed as part of this isolated sandbox integration and should be reviewed separately.
