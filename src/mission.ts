@@ -76,6 +76,19 @@ export type EventRow = {
   sender?: string;
   recipient?: string;
   message_id?: string;
+  detail?: {
+    status?: string;
+    sandbox_id?: string;
+    exit_code?: number;
+    cleanup_status?: string;
+    reason?: string;
+    checks?: {
+      name?: string;
+      check?: string;
+      passed?: boolean | null;
+      status?: string;
+    }[];
+  };
 };
 export type Mission = Brief & {
   key: string;
