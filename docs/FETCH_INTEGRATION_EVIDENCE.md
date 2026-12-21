@@ -60,7 +60,7 @@ Verified against both the live Almanac manifest endpoint and the pinned `uagents
 - Mission ID: `0f160d46-2528-467d-8438-b2807daac26c`
 - Inferred category: `launch`
 - Title: `Student productivity application`
-- Mode: `tools` (local 6-agent Fetch.ai execution)
+- Mode: `tools` (deterministic local 6-agent Fetch.ai execution + live Wikipedia search API; **did not use Gemini** — `parse_mission_brief` defaults to `mode: "tools"` and no `GEMINI_API_KEY`/`GEMINI_MODEL` was present in this environment)
 - Budget / people (provisional defaults flagged in response): `50000` / `100` (`defaults_used: ["budget", "people"]`)
 - Approval digest: `31ef4ee83b9ffd9fe4d6376a6cd54a49b99ce5a7600d6859421774fc7dbd3ddc`
 - Initial state on `approve`: `Running`
@@ -105,26 +105,22 @@ Use 'artifacts 0f160d46-2528-467d-8438-b2807daac26c' for full digests or 'bundle
 
 ## 4. Automated Test Results
 
-- `python -m unittest tests.test_fetch_integration -v`: **13/13 passed** (`5.023s`)
-  - CEO identity determinism & config validation
-  - Natural-language brief parsing & validation (`launch` and `event` categories)
-  - SQLite-backed message-ID deduplication & mission-creation idempotency with TTL expiry
-  - `StartSessionContent` greeting (session kept open) & `EndSessionContent`-only no-op
-  - Full external mission -> `Approval` -> async `approve` -> `Delivered` watcher notification -> `artifacts` -> `bundle`
-  - Duplicate `msg_id` acknowledgement without re-execution + idempotent mission retry returning existing ID
-  - Explicit `mission` verb bypassing `quick_budget` for authorised senders
-  - Public `budget` fast tool preservation & unauthorized scheduler rejection
-  - Invalid JSON, invalid UUID, missing digest, oversized message, control chars, HTTP 503 error sanitization
-  - Oversized `bundle.zip` omitting inline base64 while returning SHA-256 and byte size
-  - Stale approval digest rejection (`409`) and `cancel` command
-- `python -m unittest discover -s tests -v`: **32/36 passed** on initial run prior to fixing the two `test_fetch_integration` issues above:
-  - All `test_api.py`, `test_doctor.py`, and `test_team.py` tests passed (existing local 6-agent compatibility verified).
-  - Pre-existing environment issues in untouched `tests/test_sponsors.py`:
-    - `test_chat_to_release`: all assertions passed; raised `PermissionError [WinError 32]` during Windows `TemporaryDirectory` cleanup because `engine.dispose()` is not called.
-    - `test_public_identity_boundary`: failed because `dist/` was not built in this clean checkout (`RuntimeError: Directory 'dist' does not exist`).
+- `npm ci && npm run build`: **passed** (`dist/` built cleanly in `39.95s`; Vite chunk-size warning unchanged).
+- `python -m unittest discover -s tests -v`: **36/36 passed** (`65.895s`, exit code `0`).
+  - `test_api.py`, `test_doctor.py`, `test_team.py`, `test_sponsors.py`, and `test_fetch_integration.py` (13/13) all passed.
+  - Resolved the two prior environment issues minimally: built `dist/` (unblocking `test_public_identity_boundary`) and added `eng.dispose()` in `tests/test_sponsors.py::test_chat_to_release` (preventing Windows SQLite `WinError 32` cleanup failure).
 
-## 5. Remaining Manual / External Verification Steps
+## 5. Render Mailbox Worker & Live ASI:One Configuration
 
-1. Configure `TINY_MAILBOX_SEED` (or `AGENT_SEED`), `TINY_MAILBOX_SENDERS`, and optionally `TINY_MAILBOX_EXPECTED_ADDRESS=agent1qdmldfj5rvzugdsq0a9yhx52jezhryzznnuvr2cay43vh8axwrea5fmx4wm` and `TINY_MAILBOX_STATE_DB` on the host running `python -m backend.mailbox`.
-2. Populate the public Agentverse profile (`description`, `readme`, `starter_prompts`) for `agent1qdmldfj5rvzugdsq0a9yhx52jezhryzznnuvr2cay43vh8axwrea5fmx4wm` to improve ASI:One discoverability.
-3. Run a live ASI:One conversation sending the mission prompt, approving the returned `PROJECT_UUID APPROVAL_DIGEST`, receiving the asynchronous `Delivered` update, and recording screenshots/digests here.
+- **Render setup (`Dockerfile` + `backend/serve.py`)**:
+  - No `render.yaml` exists in the repository, so live Render dashboard env vars cannot be verified from source.
+  - `Dockerfile` runs `python -m backend.serve`, which launches `python -m backend.mailbox` only when `TINY_MAILBOX_ENABLED=1` and `TINY_MAILBOX_SEED` (or `AGENT_SEED`) is set.
+  - `backend/serve.py` line 12 forces `TINY_MAILBOX_SENDERS=""`, so on Render **only public `budget`/`fundraiser` specialist tools** are reachable via the mailbox subprocess; private mission routing (`mission`, `plan`, `approve`, `status`, `artifacts`, `bundle`) is intentionally disabled there.
+- **Required env vars for live ASI:One execution (names only)**:
+  - Render/public specialist mailbox: `TINY_MAILBOX_ENABLED=1`, `TINY_MAILBOX_SEED` (or `AGENT_SEED`), optional `TINY_MAILBOX_EXPECTED_ADDRESS`, `MS_PROJECT_ID`, `MS_INGEST_KEY`
+  - Separate trusted loopback worker for full authorised mission routing: `TINY_MAILBOX_SEED` (or `AGENT_SEED`), `TINY_MAILBOX_SENDERS`, optional `TINY_MAILBOX_EXPECTED_ADDRESS`, `TINY_SCHEDULER_URL`, `TINY_MAILBOX_STATE_DB` (plus `GEMINI_API_KEY` and `GEMINI_MODEL` only if using `mode: "openai"`)
+- **Manual steps required**:
+  1. Confirm on Render whether `TINY_MAILBOX_ENABLED=1` and `TINY_MAILBOX_SEED` (or `AGENT_SEED`) are configured for `agent1qdmldfj5rvzugdsq0a9yhx52jezhryzznnuvr2cay43vh8axwrea5fmx4wm`.
+  2. Populate empty `description`, `readme`, and `starter_prompts` in the Agentverse profile dashboard for ASI:One discovery.
+  3. To execute full missions via ASI:One, run a trusted loopback scheduler + `python -m backend.mailbox` with `TINY_MAILBOX_SEED` and `TINY_MAILBOX_SENDERS` set to authorised `agent1...` sender addresses (keep `TINY_MAILBOX_EXPECTED_ADDRESS=agent1qdmldfj5rvzugdsq0a9yhx52jezhryzznnuvr2cay43vh8axwrea5fmx4wm`).
+  4. Send one live ASI:One mission prompt, approve the returned `PROJECT_UUID APPROVAL_DIGEST`, confirm the async `Delivered` update, and append the live digest/timestamp/screenshots here.
