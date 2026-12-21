@@ -263,7 +263,6 @@ def _execute_html(raw: bytes, title: str) -> dict:
                 }, separators=(",", ":")))
                 sandbox.fs.write_text("test_page.py", HTML_TEST)
                 sandbox.fs.write_text("test_page.mjs", NODE_TEST)
-                sandbox.fs.write_text("test_page.mjs", NODE_TEST)
                 uploaded = sandbox.fs.read_bytes("index.html")
                 transfer_ok = hashlib.sha256(uploaded).hexdigest() == evidence["artifact_sha256"]
                 evidence["checks"].append({"name": "uploaded_artifact_sha256", "passed": transfer_ok})
