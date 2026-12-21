@@ -118,7 +118,7 @@ with TestClient(app,base_url='https://testserver') as c:
             calls.append(command[2])
             self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
             return subprocess.CompletedProcess(
-                command, 1 if command[2] == "exec" else 0, b"", b""
+                command, 1 if command[2] == "exec" else 0, b"sandbox-test-123\n" if command[2] == "create" else b"", b""
             )
 
         with (
@@ -187,3 +187,4 @@ with TestClient(app,base_url='https://testserver') as c:
             result = await generate("Olivia", 0, json.dumps({"brief": BRIEF}))
         self.assertIsInstance(result, Advice)
         self.assertTrue(calls[0]["text"]["format"]["strict"])
+
