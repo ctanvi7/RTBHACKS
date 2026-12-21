@@ -570,7 +570,8 @@ async def plan(brief: Brief, req: Request):
         db.commit()
     try:
         result = await app.state.team.ask(
-            key, 6, dict(brief=context(data, spec, 6)), notify(key, 6), None
+            key, 6, dict(brief=context(data, spec, 6)), notify(key, 6), None,
+            timeout=35 if brief.mode == "openai" else 30,
         )
     except Exception as exc:
         code = block(key, exc)
@@ -578,6 +579,10 @@ async def plan(brief: Brief, req: Request):
             {
                 "rate_limited": 429,
                 "provider_timeout": 504,
+                "agent_timeout": 504,
+                "provider_credentials": 503,
+                "provider_model_unavailable": 503,
+                "provider_request_rejected": 502,
                 "budget_too_small": 422,
                 "materials_shortfall": 422,
             }.get(code, 502),
