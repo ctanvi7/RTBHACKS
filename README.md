@@ -1,14 +1,24 @@
-# TinyCorp · One person. An entire company.
+# ElfWorks · One person. An entire company.
 
-[Open the browser demo](https://tinycorp-winter-hq-7.rnkfbr6tdd.chatgpt.site) · Simulated tasks only.
+**[Open the live ElfWorks workspace](https://elfworks.onrender.com/)** · [ASI:One specialist agent](https://asi1.ai/ai/agent1qdmldfj5rvzugdsq0a9yhx52jezhryzznnuvr2cay43vh8axwrea5fmx4wm) · [Static Vercel preview](https://elfworks-rho.vercel.app/)
 
-Run a small event-planning team from a snowy miniature office. A founder can turn an event brief into a coordinated programme, budget, brand kit and registration draft. This first release focuses on the Christmas college fundraiser.
+ElfWorks helps solo founders and student teams turn a brief into a coordinated launch kit: research references, a plan, campaign copy, a calculated budget, a website prototype and quality-assurance files. The 3D office makes task ownership, dependencies, founder approval and recorded activity visible.
 
-## Try it
+## Try the working workflow
 
-Select **Explore demo**, review the 200-guest ₹25,000 brief, choose **Review plan**, then **Approve & start**. If you removed a required employee, hire them from the plan. Follow activity in the office, inspect Quality Court, then open **Deliverables** and choose **bundle.zip**. **Replay** steps through recorded outputs. Open Projects to switch missions.
+1. Open the live workspace and choose **Build your company**. Add a company name and goal.
+2. For reliable execution, select **Local tools · Fetch.ai agents, no LLM** and choose Startup launch, Static website or Event planning.
+3. Try: “Plan a stationery subscription business for 200 Bengaluru students with a ₹25,000 budget, launch plan and landing page.”
+4. Review and approve the plan, then open **Deliverables** to inspect the generated files and download the ZIP.
+5. For an event mission, use Living Documents to preview the consequences of budget or attendance changes before approving a revision.
 
-Demo mode uses local templates with a short delay between stages for visibility. Costs are illustrative. The registration form is a preview and stores nothing. Browser storage belongs to the current browser profile. Avoid entering sensitive information.
+## What is verified
+
+A public Render test on 21 December 2026 completed a new CampusCrate startup mission in local tools mode: six of six tasks delivered, eight file entries (including the ZIP), and three of three file checks passed. The generated landing-page preview contained the test name and brief. The local tools use deterministic workflows rather than an LLM; the demo mode is simulated.
+
+**AI provider mode, external ASI:One task execution and remote Luxor execution require separate live verification.** The direct ASI:One agent profile is discoverable; the specialist budget command to try after sign-in is `budget 25000 200`. Do not interpret code support or a profile link as proof of a successful external run.
+
+For event planning, costs are estimates; a registration form is a prototype and does not collect payments or registrations. Avoid submitting personal or sensitive data to the public guest workspace.
 
 ## Run the real agents
 
