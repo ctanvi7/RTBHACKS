@@ -1073,8 +1073,38 @@ function App() {
                     {m.log.filter(
                       (e) => e.kind === "workstation" && e.role === idx,
                     ).length === 0 && (
-                      <p>No Luxor session recorded for this mission.</p>
+                      <p>No sandbox execution record for this mission.</p>
                     )}
+                    {m.log
+                      .filter((e) => e.kind === "workstation" && e.role === idx)
+                      .map((e) => (
+                        <article key={e.seq}>
+                          <b>
+                            Luxor · {String(e.detail?.status || "unknown").toUpperCase()}
+                          </b>
+                          {e.detail?.sandbox_id && (
+                            <p>Session ID · {e.detail.sandbox_id}</p>
+                          )}
+                          {e.detail?.exit_code !== undefined && (
+                            <p>Exit code · {e.detail.exit_code}</p>
+                          )}
+                          {e.detail?.cleanup_status && (
+                            <p>Cleanup · {e.detail.cleanup_status}</p>
+                          )}
+                          {e.detail?.reason && <p>Reason · {e.detail.reason}</p>}
+                          {Array.isArray(e.detail?.checks) &&
+                            e.detail.checks.map((check: any, index: number) => (
+                              <p key={index}>
+                                {check.name || check.check} ·{" "}
+                                {check.passed === true
+                                  ? "passed"
+                                  : check.passed === false
+                                    ? "failed"
+                                    : check.status || "not verified"}
+                              </p>
+                            ))}
+                        </article>
+                      ))}
                     {m.state === "Delivered" && (
                       <>
                         <button
@@ -1085,7 +1115,7 @@ function App() {
                             ).catch((e) => warn(String(e)))
                           }
                         >
-                          Download verified output
+                          Download delivered output
                         </button>
                         {idx === 2 && <Preview mission={m} />}
                       </>
