@@ -280,6 +280,11 @@ class Workflow(unittest.TestCase):
         cmd = dict(plan_hash=j["plan_hash"], state="Running", team=[0, 1, 2, 3, 5, 6])
         self.assertEqual(c.post(path, json=cmd).status_code, 409)
         cmd["team"].append(4)
+        self.assertEqual(c.post(path, json=cmd).status_code, 409)
+        updated = c.post(ROOT, json={**BRIEF, "team": cmd["team"]}).json()
+        self.assertEqual(updated["intelligence"]["status"], "ready")
+        path = ROOT + "/" + updated["key"]
+        cmd["plan_hash"] = updated["plan_hash"]
         self.assertTrue(c.post(path, json=cmd).is_success)
         self.assertEqual(self.finish(path)["state"], "Delivered")
 
