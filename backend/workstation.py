@@ -4,14 +4,36 @@ import asyncio
 import base64
 import hashlib
 import os
+import re
 import shlex
 import shutil
 import subprocess
 from uuid import uuid4
+from time import time
 from pathlib import Path
 import logging
 from tempfile import TemporaryDirectory
 from .contracts import Problem
+
+
+def reserve_public_vm():
+    """Bound public VM creation attempts across users in the current database."""
+    if os.getenv("TINY_PUBLIC_GUEST_ACCESS") != "1":
+        return
+    from sqlalchemy import text
+    from .main import engine
+
+    limit = max(0, min(20, int(os.getenv("TINY_LUXOR_DAILY_LIMIT", "4"))))
+    day = int(time()) // 86400
+    with engine.begin() as db:
+        db.execute(text("CREATE TABLE IF NOT EXISTS luxor_usage(day INTEGER PRIMARY KEY, calls INTEGER NOT NULL)"))
+        db.execute(text("DELETE FROM luxor_usage WHERE day < :day"), {"day": day})
+        used = db.execute(
+            text("INSERT INTO luxor_usage VALUES (:day, 1) ON CONFLICT(day) DO UPDATE SET calls=luxor_usage.calls+1 RETURNING calls"),
+            {"day": day},
+        ).scalar_one()
+    if used > limit:
+        raise Problem("luxor_daily_limit")
 
 
 async def verify(role, raw, emit, page=None):
@@ -22,7 +44,9 @@ async def verify(role, raw, emit, page=None):
         raise Problem("luxor_cli_missing")
     if len(raw) > 64000:
         raise Problem("workstation_file_limit")
-    name = "tinycorp-" + uuid4().hex
+    await asyncio.to_thread(reserve_public_vm)
+    name = "elfworks-" + uuid4().hex[:16]
+    session_id = None
     # Preserve the CLI runtime search path, but never forward other API keys.
     env = {
         "PATH": os.environ.get("PATH", os.defpath),
@@ -47,7 +71,7 @@ async def verify(role, raw, emit, page=None):
 
     primary_error = None
     try:
-        await call(
+        creation = await call(
             "create",
             "--name",
             name,
@@ -59,59 +83,109 @@ async def verify(role, raw, emit, page=None):
             "10",
             "--max-duration",
             "5m",
+            "--allow-inbound=false",
+            "--allow-outbound=false",
+            "--wait-timeout",
+            "60s",
         )
-        emit("workstation", dict(session=name, operation="created", role=role))
+        # The official CLI prints the server-assigned session identifier when ready.
+        # Names are friendly labels; subsequent CLI calls must use the returned ID.
+        for line in reversed(creation.splitlines()):
+            candidate = re.fullmatch(r"(?:Session ID:\s*)?([A-Za-z0-9_-]{6,128})", line.strip(), re.I)
+            if candidate:
+                session_id = candidate.group(1)
+                break
+        if not session_id:
+            raise Problem("luxor_session_id_missing")
+        emit("workstation", dict(session=session_id, operation="created", role=role))
         filename = "index.html" if role == 2 else "qa.json"
         command = f"cd /tmp && echo {base64.b64encode(raw).decode()} | base64 -d > {filename} && sha256sum {filename}"
         output = await call(
-            "exec", "--session", name, "--timeout", "30s", "-c", command
+            "exec", "--session", session_id, "--timeout", "30s", "-c", command
         )
         if role == 2:
             # Ship the generated standalone HTML as a static build inside the VM.
             build = await call(
                 "exec",
                 "--session",
-                name,
+                session_id,
                 "--timeout",
                 "30s",
                 "-c",
                 "mkdir -p /tmp/dist && cp /tmp/index.html /tmp/dist/index.html && wc -c /tmp/dist/index.html",
             )
             emit(
-                "workstation", dict(session=name, operation="build", stdout=build[:400])
+                "workstation", dict(session=session_id, operation="build", stdout=build[:400])
             )
         elif page is not None:
             if len(page) > 64000:
                 raise Problem("workstation_file_limit")
-            # Pin the browser tool. Both dependency installation and the browser run inside the VM.
+            # Test the real generated webpage inside the isolated guest without
+            # downloading browser binaries or requiring outbound internet access.
+            # This is HTTP + markup verification, not a browser-rendering claim.
+            smoke_script = """import functools
+import http.server
+import pathlib
+import threading
+import urllib.request
+from html.parser import HTMLParser
+
+class Page(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = set()
+        self.viewport = False
+    def handle_starttag(self, tag, attrs):
+        self.tags.add(tag)
+        if tag == 'meta' and dict(attrs).get('name') == 'viewport':
+            self.viewport = True
+
+path = pathlib.Path('/tmp/index.html')
+expected = path.read_bytes()
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/tmp')
+with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:%d/index.html' % server.server_port, timeout=5) as response:
+            assert response.status == 200, 'unexpected HTTP status'
+            actual = response.read()
+            assert actual == expected, 'served bytes mismatch'
+        parser = Page()
+        parser.feed(actual.decode('utf-8'))
+        assert {'html', 'title', 'h1'} <= parser.tags, 'missing page structure'
+        assert parser.viewport, 'missing responsive viewport metadata'
+        print('PASS: HTTP 200, exact delivered HTML, title, h1 and responsive viewport')
+    finally:
+        server.shutdown()
+"""
             script = (
                 "cd /tmp && echo "
                 + base64.b64encode(page).decode()
-                + " | base64 -d > index.html && npm install --no-audit --no-fund --ignore-scripts playwright@1.56.1 && npx playwright install chromium && node -e "
-                + shlex.quote(
-                    """(async()=>{const b=await require('playwright').chromium.launch({args:['--no-sandbox']});const p=await b.newPage();await p.goto('file:///tmp/index.html');if(!(await p.locator('h1').innerText()).trim())throw Error('missing heading');console.log('Browser rendered the project heading');await b.close()})().catch(()=>process.exit(1))"""
-                )
+                + " | base64 -d > index.html && python3 -c "
+                + shlex.quote(smoke_script)
             )
             logs = await call(
                 "exec",
                 "--session",
-                name,
+                session_id,
                 "--timeout",
-                "100s",
+                "30s",
                 "-c",
                 script,
-                timeout=110,
+                timeout=40,
             )
+            if "PASS: HTTP 200" not in logs:
+                raise Problem("luxor_http_check")
             emit(
                 "workstation",
-                dict(session=name, operation="browser_check", stdout=logs[-500:]),
+                dict(session=session_id, operation="http_check", stdout=logs[-500:]),
             )
         with TemporaryDirectory() as directory:
             target = Path(directory) / filename
             await call(
                 "read",
                 "--session",
-                name,
+                session_id,
                 "--path",
                 "/tmp/" + filename,
                 "--out",
@@ -125,19 +199,25 @@ async def verify(role, raw, emit, page=None):
         emit(
             "workstation",
             dict(
-                session=name, file=filename, operation="sha256sum", stdout=output[:400]
+                session=session_id, file=filename, operation="sha256sum", stdout=output[:400]
             ),
         )
     except BaseException as exc:
         primary_error = exc
         raise
     finally:
-        try:
-            await call("terminate", "--session", name, timeout=30)
-        except Exception:
-            emit("workstation", dict(session=name, operation="cleanup_failed"))
-            logging.getLogger(__name__).warning("Luxor cleanup failed; VM lifetime limit applies")
-            if primary_error is None:
-                raise Problem("luxor_cleanup_failed") from None
-        else:
-            emit("workstation", dict(session=name, operation="terminated"))
+        if session_id:
+            try:
+                await call("terminate", "--session", session_id, timeout=30)
+            except Exception:
+                emit("workstation", dict(session=session_id, operation="cleanup_failed"))
+                logging.getLogger(__name__).warning("Luxor cleanup failed; VM lifetime limit applies")
+                if primary_error is None:
+                    raise Problem("luxor_cleanup_failed") from None
+            else:
+                emit("workstation", dict(session=session_id, operation="terminated"))
+        elif primary_error is not None:
+            # A create request may have reached the provider before failure.
+            # Without a returned identifier, never guess another session's ID.
+            logging.getLogger(__name__).warning("Luxor create did not return an ID; bounded VM lifetime applies")
+

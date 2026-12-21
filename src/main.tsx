@@ -318,7 +318,11 @@ function App() {
       notes,
     });
     nav("/office");
-    open(guest ? "New mission" : "Office");
+    const objective = notes.split(" · ").slice(1).join(" · ").trim();
+    edit(guest ? {...blank} : {...blank, title: (name + " — First mission").slice(0, 75), goal: objective});
+    setCategory("event");
+    setTopic("");
+    open("New mission");
   }
   async function plan() {
     if (saving) return;
@@ -330,8 +334,13 @@ function App() {
     }
   }
   async function submitPlan() {
-    if (!draft.goal.trim() || !draft.title.trim())
-      return warn("Enter an event name and brief.");
+    const words = draft.goal.match(/\p{L}+/gu) ?? [];
+    if (!draft.title.trim() || draft.goal.trim().length < 12 || words.length < 3 || new Set(words.map(w => w.toLowerCase())).size < 3)
+      return warn("Enter a meaningful project brief with at least three distinct words describing the work.");
+    if (!Number.isInteger(draft.people) || !Number.isInteger(draft.budget) || draft.people < 1 || draft.budget < 1 || draft.people > 10000000 || draft.budget > 10000000)
+      return warn("Enter a valid positive whole-number audience and budget.");
+    if ((!live || category === "event") && (costs(draft).some(c => c.total <= 0) || Math.floor(draft.budget * 32 / 100) < draft.people))
+      return warn("Budget is too small for the event allocation and guest count. Increase the budget or reduce guests.");
     let job: Mission = {
       ...draft,
       notes: d.notes,
@@ -353,6 +362,7 @@ function App() {
         if (!memory.version && d.notes.trim()) await saveBrain();
         const res = await fetch("/api/v1/projects", {
           method: "POST",
+          signal: AbortSignal.timeout(50000),
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...draft,
@@ -367,7 +377,7 @@ function App() {
         await checked(res);
         job = { ...job, ...(await res.json()) };
       } catch (e) {
-        return warn(String(e));
+        return warn(e instanceof DOMException && e.name === "TimeoutError" ? "Planning timed out. Try again or select Local tools; no AI result was fabricated." : String(e));
       }
     }
     update((s) => ({ jobs: [job, ...s.jobs] }));
@@ -477,7 +487,7 @@ function App() {
       <span>
         <House size={23} />
       </span>
-      TinyCorp
+      ElfWorks
     </button>
   );
   const timeline = (n: number) => (
@@ -652,8 +662,8 @@ function App() {
               <button
                 onClick={() =>
                   d.company
-                    ? (nav("/office"), open("New mission"))
-                    : start(true, "Evergreen Studio", "")
+                    ? (edit({...blank}), mode("demo"), setCategory("event"), nav("/office"), open("New mission"))
+                    : (mode("demo"), start(true, "Evergreen Studio", ""))
                 }
               >
                 <Play size={16} /> Explore demo
@@ -877,6 +887,7 @@ function App() {
                   plan();
                 }}
               >
+                <p>{d.guest ? "Example mission — edit the prefilled details to try your own project." : "Your mission brief is editable. Your company objectives remain in Company Brain."}</p>
                 <label>
                   Execution mode
                   <select

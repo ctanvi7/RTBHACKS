@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ import uagents.agent as agent_sdk
 from threading import Lock
 
 _construction = Lock()
+logger = logging.getLogger(__name__)
 
 from . import projects
 from .artifacts import allocation, catalogue, local_plan, tool
@@ -42,10 +44,6 @@ SCHEMAS = [Advice] * 5 + [Review, Plan]
 
 
 async def generate(role, task, payload):
-    from agents import Agent as Specialist
-    from agents import OpenAIResponsesModel, RunConfig, Runner
-    from openai import AsyncOpenAI
-
     category = json.loads(payload)["brief"].get("category", "event")
     instruction = (
         TASKS[task]
@@ -57,7 +55,14 @@ async def generate(role, task, payload):
             ]
         )[task]
     )
-    if os.getenv("GEMINI_API_KEY") and os.getenv("GEMINI_MODEL"):
+    if task == 6:
+        instruction += (
+            " Return exactly six tasks, role IDs 0 through 5, once each. "
+            "Each task's needs MUST match the supplied contract needs exactly; "
+            "do not add or invent dependencies. Keep each objective concise "
+            "and specific to the founder's actual goal, budget and audience."
+        )
+    if os.getenv("GEMINI_API_KEY", "").strip() and os.getenv("GEMINI_MODEL", "").strip():
         from .gemini import generate_json
         return await generate_json(
             SCHEMAS[task], payload,
@@ -65,6 +70,10 @@ async def generate(role, task, payload):
             "Use numeric constraints over prose. Do not invent external actions, pricing or approvals. "
             + instruction,
         )
+    from agents import Agent as Specialist
+    from agents import OpenAIResponsesModel, RunConfig, Runner
+    from openai import AsyncOpenAI
+
     # Keep retries in one layer. Never implicitly switch models or fall back to templates.
     async with AsyncOpenAI(max_retries=0, timeout=45) as client:
         agent = Specialist(
@@ -85,8 +94,12 @@ async def generate(role, task, payload):
         return result.final_output
 
 
-async def call_model(provider, i, payload, notify, timeout=50):
-    for attempt in range(1, 4):
+async def call_model(provider, i, payload, notify, timeout=None):
+    # Planning is synchronous on the HTTP request: two 12-second attempts
+    # with at most 3s delay. Execution runs behind the project event stream.
+    timeout = (12 if i == 6 else 20) if timeout is None else timeout
+    attempts = 2 if i == 6 else 3
+    for attempt in range(1, attempts + 1):
         notify(
             "provider",
             {"attempt": attempt, "role": i, "model": os.getenv("GEMINI_MODEL") if os.getenv("GEMINI_API_KEY") else os.getenv("OPENAI_MODEL", "test")},
@@ -103,6 +116,7 @@ async def call_model(provider, i, payload, notify, timeout=50):
                 isinstance(exc, (ValidationError, ValueError))
                 or type(exc).__name__ == "ModelBehaviorError"
             ):
+                logger.warning("AI provider invalid structured output (role=%d attempt=%d)", i, attempt)
                 raise Problem("invalid_model_output") from None
             if isinstance(exc, TimeoutError) or type(exc).__name__ == "APITimeoutError":
                 code = "provider_timeout"
@@ -110,6 +124,10 @@ async def call_model(provider, i, payload, notify, timeout=50):
                 code = "rate_limited"
             elif status in (401, 403):
                 code = "provider_credentials"
+            elif status == 404:
+                code = "provider_model_unavailable"
+            elif status == 400:
+                code = "provider_request_rejected"
             elif (
                 status in (500, 502, 503, 504)
                 or isinstance(exc, ConnectionError)
@@ -118,7 +136,9 @@ async def call_model(provider, i, payload, notify, timeout=50):
                 code = "provider_unavailable"
             else:
                 code = "provider_error"
-            if attempt == 3 or code not in (
+            # Log codes only: provider error bodies can contain user data.
+            logger.warning("AI provider error code=%s status=%s role=%d attempt=%d", code, status, i, attempt)
+            if attempt == attempts or code not in (
                 "provider_timeout",
                 "rate_limited",
                 "provider_unavailable",
@@ -129,7 +149,7 @@ async def call_model(provider, i, payload, notify, timeout=50):
                 delay = max(2 ** (attempt - 1), float(headers.get("retry-after", 0)))
             except (TypeError, ValueError):
                 raise Problem(code) from None
-            if delay > 15:
+            if delay > (3 if i == 6 else 10):
                 raise Problem(code) from None
             notify("retry", dict(code=code, delay=delay))
             await asyncio.sleep(delay)

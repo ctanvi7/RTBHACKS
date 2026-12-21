@@ -1,6 +1,8 @@
 """Website and launch work products share the existing role scheduler."""
 
 from html import escape
+import re
+from urllib.parse import quote
 from io import BytesIO
 from zipfile import ZipFile, ZIP_DEFLATED
 import httpx
@@ -49,23 +51,36 @@ def plan(b):
 
 
 async def research(title):
+    # Full-text search handles descriptive briefs better than title autocomplete.
+    words = re.findall(r"[\w-]+", title)
+    queries = list(dict.fromkeys([title, " ".join(words[-3:]), " ".join(words[-2:])]))
     async with httpx.AsyncClient(
-        timeout=12, headers={"User-Agent": "TinyCorp/1.0 research tool"}
+        timeout=8, headers={"User-Agent": "ElfWorks/1.0 (https://elfworks.onrender.com) research tool"}
     ) as client:
-        response = await client.get(
-            "https://en.wikipedia.org/w/api.php",
-            params=dict(action="opensearch", search=title, limit=3, format="json"),
-        )
-        response.raise_for_status()
-        _, names, _, urls = response.json()
-        sources = [
-            dict(title=n, url=u)
-            for n, u in zip(names, urls)
-            if u.startswith("https://en.wikipedia.org/wiki/")
-        ]
-        if not sources:
-            raise Problem("research_no_results")
-        return sources
+        had_response = False
+        for query in queries:
+            if not query.strip():
+                continue
+            try:
+                response = await client.get(
+                    "https://en.wikipedia.org/w/api.php",
+                    params=dict(action="query", list="search", srsearch=query,
+                                srlimit=3, format="json", srnamespace=0),
+                )
+                response.raise_for_status()
+                hits = response.json().get("query", {}).get("search", [])
+                had_response = True
+                sources = [
+                    dict(title=hit["title"],
+                         url="https://en.wikipedia.org/wiki/" + quote(hit["title"].replace(" ", "_"), safe=""),
+                         query=query)
+                    for hit in hits if isinstance(hit.get("title"), str)
+                ]
+                if sources:
+                    return sources
+            except (httpx.HTTPError, ValueError):
+                continue
+        raise Problem("research_no_results" if had_response else "research_unavailable")
 
 
 async def execute(role, payload, inputs, read, advice, review):

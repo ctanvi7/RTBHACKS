@@ -6,10 +6,8 @@ import hashlib
 import hmac
 import json
 import os
-import re
 from uuid import UUID
-from .artifacts import allocation
-from .contracts import Problem
+from .fetch_specialist import parse_request, record_success, specialist_result
 
 import httpx
 from uagents import Agent, Context, Protocol
@@ -66,35 +64,17 @@ async def dispatch(client, command):
 
 
 async def quick_budget(command, sender, seed):
-    """Public, bounded, deterministic specialist task; no private scheduler access."""
-    match = re.fullmatch(r"budget\s+(\d{1,7})\s+(\d{1,7})", command.strip(), re.I)
-    if not match:
+    """Public, bounded specialist tasks; never touches private scheduler data."""
+    if parse_request(command) is None:
         return None
-    budget, people = map(int, match.groups())
-    if not (0 < budget <= 1000000 and 0 < people <= 10000):
-        return "ElfWorks: use budget 25000 200 (INR, guests)."
-    try:
-        amounts = allocation({"budget": budget, "people": people})
-    except Problem:
-        return "ElfWorks: budget is too small for this planning allocation."
-    project, key = os.getenv("MS_PROJECT_ID"), os.getenv("MS_INGEST_KEY")
-    if project and key:
-        hashed = "u_" + hmac.new(seed.encode(), sender.encode(), hashlib.sha256).hexdigest()[:24]
-        try:
-            async with httpx.AsyncClient(timeout=3, follow_redirects=False) as client:
-                response = await client.post(
-                    "https://app.merryshipmas.com/api/v1/public/users",
-                    headers={"X-MS-Ingest-Key": key},
-                    json={"project_id": project, "channel": "fetch", "hashed_person_id": hashed},
-                )
-                response.raise_for_status()
-        except httpx.HTTPError:
-            pass
-    return "ElfWorks · computed planning allocation (INR; estimates, not quotes): " + json.dumps(amounts) + f". Total: INR {sum(amounts.values())}. Guests: {people}."
+    reply, worked = specialist_result(command)
+    if worked:
+        record_success(sender, seed)
+    return reply
 
 
 def main():
-    seed = os.environ["TINY_MAILBOX_SEED"]
+    seed = os.getenv("TINY_MAILBOX_SEED") or os.environ["AGENT_SEED"]
     allowed = {s.strip() for s in os.getenv("TINY_MAILBOX_SENDERS", "").split(",") if s.strip()}
     if len(seed) < 32 or not all(s.startswith("agent1") for s in allowed):
         raise ValueError(
@@ -113,7 +93,7 @@ def main():
     async def receive(ctx: Context, sender: str, msg: ChatMessage):
         await ctx.send(sender, ChatAcknowledgement(acknowledged_msg_id=msg.msg_id))
         text = " ".join(c.text for c in msg.content if isinstance(c, TextContent))
-        reply = "ElfWorks: try budget 25000 200 for a real fundraiser allocation. Full missions require an authorised workspace."
+        reply = specialist_result("help")[0]
         quick = None
         if len(text) < 6000:
             try:
@@ -122,7 +102,7 @@ def main():
                 reply = "ElfWorks: request timed out; try again."
             if quick is not None:
                 reply = quick
-        if sender in allowed and not text.strip().lower().startswith("budget "):
+        if sender in allowed and quick is None and len(text) < 6000:
             cookie = hmac.new(
                 seed.encode(), ("scheduler-session/" + sender).encode(), hashlib.sha256
             ).hexdigest()
@@ -158,8 +138,10 @@ def main():
         ctx.logger.info("Reply acknowledged %s", msg.acknowledged_msg_id)
 
     agent.include(protocol, publish_manifest=True)
+    print("ElfWorks public agent address:", agent.address, flush=True)
     agent.run()
 
 
 if __name__ == "__main__":
     main()
+

@@ -63,6 +63,15 @@ class Brief(Strict):
 
     @model_validator(mode="after")
     def safe(self):
+        import re
+        words = re.findall(r"[^\W\d_]+", self.goal.lower())
+        if len(self.goal.strip()) < 12 or len(set(words)) < 3:
+            raise ValueError("Enter a meaningful brief with at least three distinct words")
+        if self.category == "event":
+            values = [self.budget * n // 100 for n in (20, 32, 16, 12, 8)]
+            values.append(self.budget - sum(values))
+            if min(values) <= 0 or values[1] < self.people:
+                raise ValueError("Budget is too small for the event allocation and guest count")
         if any(
             ord(c) < 32 and c not in "\n\r\t"
             for c in self.title + self.goal + self.notes
