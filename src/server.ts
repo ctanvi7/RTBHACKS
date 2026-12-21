@@ -4,11 +4,19 @@ export const projectUrl = (key: string) =>
 export async function checked(response: Response) {
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw Error(
-      typeof body.detail === "string"
-        ? body.detail
-        : "Server request failed (" + response.status + ")",
-    );
+    const messages: Record<string, string> = {
+      provider_timeout: "AI provider timed out. Try again or choose Local tools.",
+      agent_timeout: "An agent timed out. Try again or choose Local tools.",
+      rate_limited: "AI provider rate limit reached. Wait or choose Local tools.",
+      provider_credentials: "AI provider credentials are missing or rejected. Check server configuration.",
+      provider_model_unavailable: "The configured AI model is unavailable. Check its model ID.",
+      provider_request_rejected: "The AI provider rejected the structured request. Check server logs.",
+      provider_unavailable: "AI provider is temporarily unavailable. Try again or choose Local tools.",
+      invalid_model_output: "AI output failed validation. Try a clearer brief or choose Local tools.",
+      provider_error: "AI provider failed. Check the server logs.",
+    };
+    const detail = typeof body.detail === "string" ? body.detail : "";
+    throw Error(messages[detail] ?? (detail || "Server request failed (" + response.status + ")"));
   }
   return response;
 }
