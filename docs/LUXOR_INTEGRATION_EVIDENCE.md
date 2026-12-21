@@ -21,7 +21,7 @@ Quality Court consumes the execution evidence attached to the HTML artifact. A g
 
 **Live sponsor evidence is pending.** No Luxor Workspace API key is available to this development session, and no live Luxor VM has been created from this environment. No sandbox ID, output, or successful external execution is claimed here.
 
-The new unit tests use a controlled SDK fixture to test success, non-zero exit, command timeout, readiness failure, missing credentials, disabled execution, cleanup, and Quality Court evidence handling. These are mocked integration-boundary tests, not live Luxor evidence. Full repository tests and frontend build also remain to be run in a project runtime.
+GitHub Actions run 50788160420 completed successfully on this branch. It reports 11/11 frontend tests passed, the TypeScript production build passed, 33/33 Python tests passed, and configuration diagnostics completed. The Luxor SDK is installed in CI, but the diagnostics report TINY_LUXOR_ENABLED=false and no LUXOR_API_KEY. The new unit tests use a controlled SDK fixture to test success, non-zero exit, command timeout, readiness failure, missing credentials, disabled execution, cleanup, and Quality Court evidence handling. These mocked tests are not live Luxor evidence.
 
 ## Current product scope
 
