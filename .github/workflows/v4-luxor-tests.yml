@@ -1,0 +1,40 @@
+name: V4 Luxor integration regression
+
+on:
+  push:
+    branches:
+      - v4/luxor-integration
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Frontend tests
+        run: npm test
+      - name: Frontend typecheck and production build
+        run: npm run build
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Backend regression tests
+        run: python -m unittest discover -v
+      - name: Configuration diagnostics
+        run: python -m backend.doctor
