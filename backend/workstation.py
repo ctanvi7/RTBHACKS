@@ -14,68 +14,186 @@ _LOG = logging.getLogger(__name__)
 MAX_ARTIFACT_BYTES = 64_000
 MAX_OUTPUT_BYTES = 8_192
 
-HTML_TEST = r'''import hashlib, http.server, json, pathlib, threading, urllib.request
+HTML_TEST = r'''import hashlib
+import http.server
+import json
+import pathlib
+import subprocess
+import threading
+import urllib.request
 from html.parser import HTMLParser
+
 
 class Page(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.tags, self.title, self.heading = set(), [], []
+        self.tags = set()
+        self.title = []
+        self.heading = []
         self.viewport = False
-        self.external_scripts, self.form_actions = [], []
-        self.in_title = self.in_heading = False
+        self.external_scripts = []
+        self.form_actions = []
+        self._in_title = False
+        self._in_heading = False
+
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         self.tags.add(tag)
-        if tag == "title": self.in_title = True
-        if tag == "h1": self.in_heading = True
-        if tag == "meta" and attrs.get("name", "").lower() == "viewport":
+        if tag == "title":
+            self._in_title = True
+        elif tag == "h1":
+            self._in_heading = True
+        elif tag == "meta" and attrs.get("name", "").lower() == "viewport":
             self.viewport = bool(attrs.get("content"))
-        if tag == "script" and attrs.get("src"): self.external_scripts.append(attrs["src"])
-        if tag == "form" and attrs.get("action"): self.form_actions.append(attrs["action"])
-    def handle_endtag(self, tag):
-        if tag == "title": self.in_title = False
-        if tag == "h1": self.in_heading = False
-    def handle_data(self, data):
-        if self.in_title: self.title.append(data)
-        if self.in_heading: self.heading.append(data)
+        elif tag == "script" and attrs.get("src"):
+            self.external_scripts.append(attrs["src"])
+        elif tag == "form" and attrs.get("action"):
+            self.form_actions.append(attrs["action"])
 
-checks = []
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self._in_title = False
+        elif tag == "h1":
+            self._in_heading = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title.append(data)
+        if self._in_heading:
+            self.heading.append(data)
+
+
 def require(condition, name):
     checks.append({"name": name, "passed": bool(condition)})
-    if not condition: raise AssertionError(name)
+    if not condition:
+        raise AssertionError(name)
 
+
+checks = []
 expected = json.loads(pathlib.Path("expected.json").read_text(encoding="utf-8"))
 payload = pathlib.Path("index.html").read_bytes()
+
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(pathlib.Path.cwd()), **kwargs)
-    def log_message(self, *_args): pass
+
+    def log_message(self, *_args):
+        pass
+
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
 thread = threading.Thread(target=server.serve_forever, daemon=True)
 try:
     thread.start()
-    with urllib.request.urlopen("http://127.0.0.1:%d/index.html" % server.server_port, timeout=5) as response:
+    url = "http://127.0.0.1:%d/index.html" % server.server_port
+    with urllib.request.urlopen(url, timeout=5) as response:
         served = response.read()
         require(response.status == 200, "http_status_200")
     require(served == payload, "served_bytes_match_uploaded_artifact")
-    page = Page()
-    page.feed(served.decode("utf-8"))
-    require({"html", "body"} <= page.tags, "html_document_structure")
-    require("".join(page.title).strip() == expected["title"], "document_title")
-    require("".join(page.heading).strip() == expected["title"], "primary_heading")
-    require(page.viewport, "responsive_viewport")
-    require(not page.external_scripts, "no_external_script_dependencies")
-    require(not page.form_actions, "no_external_form_submission")
-    require(hashlib.sha256(served).hexdigest() == expected["sha256"], "served_artifact_sha256")
+    parser = Page()
+    parser.feed(served.decode("utf-8"))
+    require("html" in parser.tags and "body" in parser.tags, "html_document_structure")
+    require("".join(parser.title).strip() == expected["title"], "document_title")
+    require("".join(parser.heading).strip() == expected["title"], "primary_heading")
+    require(parser.viewport, "responsive_viewport")
+    require(not parser.external_scripts, "no_external_script_dependencies")
+    require(not parser.form_actions, "no_external_form_submission")
+
+    try:
+        node = subprocess.run(
+            ["node", "test_page.mjs"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        try:
+            node_report = json.loads(node.stdout.strip().splitlines()[-1])
+            checks.extend(node_report.get("checks", []))
+        except (ValueError, IndexError):
+            checks.append({"name": "inline_javascript_test_report", "passed": False})
+        if node.returncode != 0:
+            checks.append({"name": "inline_javascript_exit_code", "passed": False})
+    except subprocess.TimeoutExpired:
+        checks.append({"name": "inline_javascript_timeout", "passed": False})
+    except FileNotFoundError:
+        checks.append({"name": "node_runtime_available", "passed": False})
 finally:
     server.shutdown()
     server.server_close()
     thread.join(timeout=2)
+
 print(json.dumps({"checks": checks}, separators=(",", ":")))
+if not all(check.get("passed") is True for check in checks):
+    raise SystemExit(1)
 '''
+
+NODE_TEST = r'''import fs from "node:fs";
+import vm from "node:vm";
+
+const html = fs.readFileSync("index.html", "utf8");
+const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+  .filter((match) => !/\bsrc\s*=/i.test(match[1]))
+  .map((match) => match[2])
+  .filter((script) => script.trim());
+const checks = [];
+const check = (name, passed) => checks.push({ name, passed: Boolean(passed) });
+
+if (scripts.length === 0) {
+  check("no_inline_javascript_required_for_static_page", true);
+} else {
+  const input = {
+    value: "",
+    valid: false,
+    reportValidity() { return this.valid; },
+  };
+  const output = { textContent: "" };
+  const button = {
+    handler: null,
+    addEventListener(event, handler) {
+      if (event === "click") this.handler = handler;
+    },
+  };
+  const document = {
+    querySelector(selector) {
+      if (selector === "button") return button;
+      if (selector === "input") return input;
+      if (selector === "output") return output;
+      return null;
+    },
+  };
+
+  try {
+    vm.runInNewContext(scripts.join("\n"), { document }, { timeout: 1000 });
+    check("inline_click_handler_registered", typeof button.handler === "function");
+    if (button.handler) {
+      input.value = "invalid";
+      input.valid = false;
+      button.handler();
+      check(
+        "invalid_input_is_preserved",
+        input.value === "invalid" && output.textContent === "",
+      );
+
+      input.value = "Student";
+      input.valid = true;
+      button.handler();
+      check("valid_input_is_cleared", input.value === "");
+      check(
+        "preview_confirmation_is_written",
+        output.textContent === "Preview complete. No registration or payment was recorded.",
+      );
+    }
+  } catch (error) {
+    check("inline_javascript_executes", false);
+  }
+}
+
+console.log(JSON.stringify({ checks }));
+if (checks.some((item) => !item.passed)) process.exitCode = 1;
+'''
+
 
 
 def reserve_public_vm():
@@ -106,7 +224,7 @@ def _execute_html(raw: bytes, title: str) -> dict:
     evidence = {
         "provider": "luxor", "status": "unavailable", "artifact": "index.html",
         "artifact_sha256": hashlib.sha256(raw).hexdigest(),
-        "execution": "python3 test_page.py", "checks": [], "stdout": "", "stderr": "",
+        "execution": "python3 test_page.py + node test_page.mjs", "checks": [], "stdout": "", "stderr": "",
         "cleanup_status": "not_started",
         "network": {"inbound": False, "outbound": False},
         "resources": {"cpu_cores": 1, "memory_mb": 1024, "max_duration_seconds": 300},
@@ -144,6 +262,7 @@ def _execute_html(raw: bytes, title: str) -> dict:
                     "title": title, "sha256": evidence["artifact_sha256"]
                 }, separators=(",", ":")))
                 sandbox.fs.write_text("test_page.py", HTML_TEST)
+                sandbox.fs.write_text("test_page.mjs", NODE_TEST)
                 uploaded = sandbox.fs.read_bytes("index.html")
                 transfer_ok = hashlib.sha256(uploaded).hexdigest() == evidence["artifact_sha256"]
                 evidence["checks"].append({"name": "uploaded_artifact_sha256", "passed": transfer_ok})
