@@ -1,3 +1,4 @@
+import type { Intelligence } from "./intelligence.ts";
 export const staff = [
   "Olivia",
   "Ivy",
@@ -76,6 +77,19 @@ export type EventRow = {
   sender?: string;
   recipient?: string;
   message_id?: string;
+  detail?: {
+    status?: string;
+    sandbox_id?: string;
+    exit_code?: number;
+    cleanup_status?: string;
+    reason?: string;
+    checks?: {
+      name?: string;
+      check?: string;
+      passed?: boolean | null;
+      status?: string;
+    }[];
+  };
 };
 export type Mission = Brief & {
   key: string;
@@ -107,6 +121,10 @@ export type Mission = Brief & {
     tasks: { role: number; needs: number[]; objective: string }[];
   };
   plan_hash?: string;
+  intelligence?: Intelligence | null;
+  preflight_team?: number[];
+  review_brand?: boolean;
+  research_topic?: string;
   done?: number[];
   active?: number[];
   review?: string;

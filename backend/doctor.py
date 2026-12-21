@@ -3,7 +3,7 @@ import argparse
 import asyncio
 import json
 import os
-import shutil
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -18,7 +18,8 @@ def checks():
         "openai_configured": present("OPENAI_API_KEY") and present("OPENAI_MODEL"),
         "luxor_enabled": os.getenv("TINY_LUXOR_ENABLED") == "1",
         "luxor_key_configured": present("LUXOR_API_KEY"),
-        "luxor_cli_found": bool(shutil.which("luxor")),
+        "luxor_key_format_valid": os.getenv("LUXOR_API_KEY", "").startswith(("lx_", "tk_")),
+        "luxor_sdk_installed": importlib.util.find_spec("luxor_ai") is not None,
         "mailbox_seed_configured": len(os.getenv("TINY_MAILBOX_SEED", "")) >= 32,
         "mailbox_senders_configured": bool(os.getenv("TINY_MAILBOX_SENDERS", "").strip()),
         "public_origin_configured": present("TINY_PUBLIC_ORIGIN"),
@@ -41,9 +42,21 @@ async def probe(provider):
         Advice.model_validate(result)
     elif provider == "luxor":
         from backend.workstation import verify
-        if not checks()["luxor_key_configured"] or not checks()["luxor_cli_found"]:
-            raise RuntimeError("Luxor configuration or CLI missing")
-        await verify(2, b"<h1>TinyCorp smoke test</h1>", lambda *_: None)
+        current = checks()
+        if not current["luxor_enabled"]:
+            raise RuntimeError("Set TINY_LUXOR_ENABLED=1 before the live Luxor probe")
+        if not current["luxor_key_configured"] or not current["luxor_key_format_valid"]:
+            raise RuntimeError("Luxor Workspace API key missing or invalid")
+        if not current["luxor_sdk_installed"]:
+            raise RuntimeError("Install the pinned luxor-ai SDK")
+        evidence = await verify(
+            2,
+            b'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>ElfWorks sandbox smoke test</title></head><body><h1>ElfWorks sandbox smoke test</h1></body></html>',
+            lambda *_: None,
+            "ElfWorks sandbox smoke test",
+        )
+        if evidence["status"] != "passed":
+            raise RuntimeError("Luxor probe status: " + evidence["status"])
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)

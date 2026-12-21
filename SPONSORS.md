@@ -23,9 +23,15 @@ bundle PROJECT_UUID
 
 The final response contains the verified ZIP in base64 and its SHA-256. External mailbox delivery size limits remain untested. Keep the digest and address from a real ASI:One conversation before claiming discovery.
 
-## Luxor
+## Luxor Sandbox
 
-Install the official Luxor CLI on the Python host. Configure LUXOR_API_KEY and TINY_LUXOR_ENABLED=1 to opt into billable VM use. This adapter invokes the CLI, which accesses the Sandbox service. Max writes and packages the static page. Nova installs pinned Playwright inside her VM and renders the page with Chromium. Both retrieve and compare artifact bytes. The five-minute VM lifetime bounds orphaned sessions and cleanup also runs on errors. Select Max or Nova's desk for recorded workstation activity. The page preview uses the delivered HTML. The public container does not include the optional CLI.
+The backend uses the official Python SDK, pinned as luxor-ai 1.9.1. Configure LUXOR_API_KEY with a Luxor Workspace API key (lx_...; legacy tk_... keys are supported) and explicitly set TINY_LUXOR_ENABLED=1. The key stays in the server environment and is never passed to the guest VM.
+
+For each generated index.html, the adapter creates a disposable five-minute VM with 1 vCPU, 1 GiB memory, inbound networking disabled and outbound networking disabled. It transfers the exact artifact and a test harness through the SDK filesystem API, verifies the uploaded SHA-256, serves the page on loopback inside the VM, and checks HTTP 200, exact served bytes, title, heading, responsive viewport metadata, and absence of external script and form submission dependencies. A second test runs the page's inline JavaScript in Node.js with a controlled DOM stub, checking the registration preview's invalid-input and valid-input behavior. The adapter records the actual session ID, exit code, stdout, stderr, duration, individual checks, network mode and cleanup status. The SDK context manager terminates the session; the maximum lifetime is an additional cleanup bound.
+
+Quality Court consumes the recorded result. A genuine failed or timed-out execution creates a targeted role-2 correction and enters the existing bounded revision cycle. An unavailable or disabled sandbox is explicitly recorded as unavailable or not_executed; it does not pretend to pass and does not block otherwise-valid legacy workflows. The QA artifact exposes execution_verified=true only when Luxor returned a real passing execution result. The HTML smoke test is an HTTP and JavaScript interaction test, not a claim of full browser automation.
+
+Check configuration with python -m backend.doctor. To make a billable live smoke run, set TINY_LUXOR_ENABLED=1 and run python -m backend.doctor --probe luxor --allow-cost. The probe prints only the result class/status, not credentials. If no key is configured, the SDK is unavailable, the workspace lacks capacity/credits, or the service cannot create a session, the result remains unavailable and must not be submitted as external execution evidence.
 
 ## Authenticated web deployment
 

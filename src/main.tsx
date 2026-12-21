@@ -47,6 +47,8 @@ import {
   type Brief,
 } from "./mission";
 import { checked, serverFile, subscribe, projectUrl } from "./server";
+import { analyze } from "./intelligence";
+import { Preflight } from "./Preflight";
 import { deliver, website } from "./files";
 import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
@@ -242,12 +244,20 @@ function App() {
     [server, setServer] = useState(false),
     [memory, setMemory] = useState({ version: 0, notes: "" }),
     [error, warn] = useState(""),
+    [acknowledgement, acknowledge] = useState(""),
     [cursor, seek] = useState(0),
     [reset, restart] = useState(0);
   const live = execution !== "demo";
   const m = d.jobs[0] as Mission | undefined,
     gaps = hiring(d.team, m),
     missing = gaps.map((g) => g.role),
+    report = m?.intelligence,
+    rosterChanged = !!(report && m?.preflight_team &&
+      (m.preflight_team.length !== d.team.length || m.preflight_team.some(id => !d.team.includes(id)))),
+    acknowledgementKey = m && report ? m.key + ":" + report.report_digest : "",
+    acknowledged = !!acknowledgementKey && acknowledgement === acknowledgementKey,
+    preflightDenied = !!report && (report.status === "blocked" || rosterChanged ||
+      (report.status === "review" && !acknowledged)),
     inbox = d.jobs.filter(
       (j) =>
         j.state === "Approval" ||
@@ -329,6 +339,8 @@ function App() {
     busy(true);
     try {
       await submitPlan();
+    } catch (e) {
+      warn(String(e));
     } finally {
       busy(false);
     }
@@ -350,6 +362,11 @@ function App() {
         ? []
         : [entry(-1, "Demo workflow prepared for founder approval")],
       live,
+      category: live ? category as Mission["category"] : "event",
+      mode: live ? execution as Mission["mode"] : undefined,
+      preflight_team: [...d.team],
+      review_brand: askBrand && (!live || category === "event"),
+      research_topic: topic,
       decision: askBrand && !live ? designChoice : null,
     };
     if (live) {
@@ -380,17 +397,43 @@ function App() {
         return warn(e instanceof DOMException && e.name === "TimeoutError" ? "Planning timed out. Try again or select Local tools; no AI result was fabricated." : String(e));
       }
     }
+    if (!live) {
+      const demoPlan = {
+        summary: "Local simulated mission workflow",
+        tasks: deps.map((needs, role) => ({role, needs, objective: steps[role]})),
+      };
+      job.plan = demoPlan;
+      job.intelligence = await analyze({
+        ...draft, notes: d.notes, team: [...d.team], category: "event",
+        mode: "demo", review_brand: askBrand, research_topic: "",
+      }, demoPlan, deps);
+    }
+    acknowledge("");
     update((s) => ({ jobs: [job, ...s.jobs] }));
     open("Plan");
   }
+  function revisePreflight() {
+    if (!m) return;
+    edit({title: m.title, goal: m.goal, people: m.people, budget: m.budget, notes: m.notes});
+    mode(m.live ? (m.mode || "tools") : "demo");
+    setCategory(m.category || "event");
+    setTopic(m.research_topic || "");
+    reviewBrand(!!m.review_brand);
+    acknowledge("");
+    open("New mission");
+  }
   async function control(state: string) {
     if (!m) return;
+    if (state === "Running" && m.state === "Approval" && preflightDenied)
+      return warn("Review the current Mission Preflight findings before approving.");
     if (m.live) {
       try {
         let r = await fetch("/api/v1/projects/" + m.key, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ state, plan_hash: m.plan_hash, team: d.team }),
+          body: JSON.stringify({ state, plan_hash: m.plan_hash, team: d.team,
+            ...(state === "Running" && m.state === "Approval" && acknowledged && report
+              ? { intelligence_ack: report.report_digest } : {}) }),
         });
         await checked(r);
         streams.get(m.key)?.abort();
@@ -1073,8 +1116,38 @@ function App() {
                     {m.log.filter(
                       (e) => e.kind === "workstation" && e.role === idx,
                     ).length === 0 && (
-                      <p>No Luxor session recorded for this mission.</p>
+                      <p>No sandbox execution record for this mission.</p>
                     )}
+                    {m.log
+                      .filter((e) => e.kind === "workstation" && e.role === idx)
+                      .map((e) => (
+                        <article key={e.seq}>
+                          <b>
+                            Luxor · {String(e.detail?.status || "unknown").toUpperCase()}
+                          </b>
+                          {e.detail?.sandbox_id && (
+                            <p>Session ID · {e.detail.sandbox_id}</p>
+                          )}
+                          {e.detail?.exit_code !== undefined && (
+                            <p>Exit code · {e.detail.exit_code}</p>
+                          )}
+                          {e.detail?.cleanup_status && (
+                            <p>Cleanup · {e.detail.cleanup_status}</p>
+                          )}
+                          {e.detail?.reason && <p>Reason · {e.detail.reason}</p>}
+                          {Array.isArray(e.detail?.checks) &&
+                            e.detail.checks.map((check: any, index: number) => (
+                              <p key={index}>
+                                {check.name || check.check} ·{" "}
+                                {check.passed === true
+                                  ? "passed"
+                                  : check.passed === false
+                                    ? "failed"
+                                    : check.status || "not verified"}
+                              </p>
+                            ))}
+                        </article>
+                      ))}
                     {m.state === "Delivered" && (
                       <>
                         <button
@@ -1085,7 +1158,7 @@ function App() {
                             ).catch((e) => warn(String(e)))
                           }
                         >
-                          Download verified output
+                          Download delivered output
                         </button>
                         {idx === 2 && <Preview mission={m} />}
                       </>
@@ -1386,10 +1459,15 @@ function App() {
                           {cards(missing)}
                         </>
                       )}
+                      {m.state === "Approval" && report && (
+                        <Preflight report={report} live={m.live} names={d.names}
+                          acknowledged={acknowledged} onAcknowledge={value => acknowledge(value ? acknowledgementKey : "")}
+                          rosterChanged={rosterChanged} onRevise={revisePreflight} />
+                      )}
                       {m.state === "Approval" && (
                         <button
                           className="primary"
-                          disabled={!!missing.length || locked}
+                          disabled={!!missing.length || locked || preflightDenied}
                           onClick={() => control("Running")}
                         >
                           <Check /> Approve & start

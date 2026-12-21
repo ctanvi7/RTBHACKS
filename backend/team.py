@@ -37,7 +37,7 @@ TASKS = [
     "Write concise public-facing plain text invitation copy for the attached programme and brand. No markup, price promises or dates.",
     "Write a short campaign tagline, maximum 65 characters, on one line.",
     "Explain risks and assumptions of the supplied fixed allocation. Do not change amounts.",
-    "Review the actual generated content against the brief and attached data. Return specific correction issues only for material problems, targeting the originating role ID. Empty issues means release is appropriate.",
+    "Review the actual generated content against the brief, attached data and sandbox_execution evidence. If Luxor reports failed or timed_out, return a material correction targeting role 2. If the sandbox is unavailable or not_executed, explicitly say execution was not verified and do not claim it passed. Empty issues means the deterministic file checks and any executed sandbox checks are acceptable.",
     "Plan this event as a directed acyclic graph of six tasks with distinct role IDs. Include every required dependency, add others only if needed. Return a concise plan and precise objectives.",
 ]
 SCHEMAS = [Advice] * 5 + [Review, Plan]
@@ -352,9 +352,12 @@ class Team:
                 for i, d in enumerate(REQUIRED)
             ]
         if role == 5:
-            # Evidence for judgement comes from decoded artifacts, not just prose.
+            # Quality Court receives the actual sandbox result attached to the HTML artifact.
             enriched["registration_html"] = ticket.read(inputs[2]).decode()
             enriched["brand_asset"] = ticket.read(inputs[3]).decode()
+            enriched["sandbox_execution"] = inputs[2].data.get(
+                "sandbox_execution", {"status": "not_executed"}
+            )
         output = None
         if brief["mode"] == "openai":
             output = await call_model(self.provider, role, enriched, ticket.notify)
@@ -395,11 +398,13 @@ class Team:
                 output.text if isinstance(output, Advice) else "",
                 output if isinstance(output, Review) else None,
             )
-        if role in (2, 5) and os.getenv("TINY_LUXOR_ENABLED") == "1":
+        if role == 2:
+            # Verify the delivered HTML artifact. Quality Court consumes this evidence
+            # in role 5; the QA JSON itself is not treated as executable code.
             from .workstation import verify
 
-            await verify(
-                role, raw, ticket.notify, ticket.read(inputs[2]) if role == 5 else None
+            artifact.data["sandbox_execution"] = await verify(
+                role, raw, ticket.notify, brief.get("title", "")
             )
         ticket.raw = raw
         return ("decision" if role == 5 else "artifact"), artifact.model_dump()

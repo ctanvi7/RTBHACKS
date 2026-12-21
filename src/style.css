@@ -664,3 +664,24 @@ aside article p {
   .home .hero a { pointer-events: auto; }
   .home .scene { inset: 48% -4% 0; }
 }
+/* Mission preflight is contained within the existing plan drawer. */
+.preflight { border: 1px solid #83cda155; border-radius: 14px; padding: 14px; margin: 12px 0; background: #0e252de8; overflow-wrap: anywhere; }
+.preflight header { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; flex-wrap: wrap; position: static; }
+.preflight h3 { font-size: 16px; margin: 3px 0; }
+.preflight h4 { font-size: 13px; font-weight: 700; margin: 12px 0 6px; }
+.preflight-status { border-radius: 20px; padding: 5px 9px; font-size: 12px; background: #1a5840; color: #b3ffce; }
+.preflight-review { border-color: #c69b56; }
+.preflight-review .preflight-status { background: #654b1d; color: #ffe1a5; }
+.preflight-blocked { border-color: #f18080; }
+.preflight-blocked .preflight-status { background: #693338; color: #ffc4c4; }
+.preflight-blocking h4 { color: #ffb2b2; }
+.preflight-warning h4 { color: #ffdc90; }
+.preflight-info h4 { color: #a9d9e7; }
+.preflight details { border: 1px solid #ffffff20; border-radius: 8px; margin: 5px 0; padding: 8px; }
+.preflight details summary { cursor: pointer; line-height: 1.4; }
+.preflight details p, .preflight details li { font-size: 12px; line-height: 1.45; }
+.preflight details ul { padding-left: 18px; }
+.preflight-ack { display: flex !important; align-items: flex-start; gap: 8px; padding: 10px 0; }
+.preflight-ack input { width: auto !important; flex: none; margin: 3px 0; }
+.preflight-ack span { font-size: 13px; }
+@media (max-width: 760px) { .preflight { padding: 10px; } .preflight header { display: block; } .preflight-status { display: inline-block; margin-top: 5px; } .hq .preflight header small { display: block; } }

@@ -110,29 +110,16 @@ with TestClient(app,base_url='https://testserver') as c:
                 timeout=45,
             )
 
-    async def test_sandbox_provider_failure_closes_session(self):
-        import os, subprocess
+    async def test_sandbox_is_explicitly_not_executed_without_opt_in(self):
+        import os
         from backend import workstation
 
-        calls = []
-
-        def fail_exec(command, **kwargs):
-            calls.append(command[2])
-            self.assertNotIn("OPENAI_API_KEY", kwargs["env"])
-            return subprocess.CompletedProcess(
-                command, 1 if command[2] == "exec" else 0, b"sandbox-test-123\n" if command[2] == "create" else b"", b""
+        with patch.dict(os.environ, {"TINY_LUXOR_ENABLED": "0"}, clear=True):
+            evidence = await workstation.verify(
+                2, b"<h1>Test</h1>", lambda *_: None, "Test"
             )
-
-        with (
-            patch.dict(
-                os.environ, LUXOR_API_KEY="test", OPENAI_API_KEY="never-forward"
-            ),
-            patch.object(workstation.shutil, "which", return_value="/luxor"),
-            patch.object(workstation.subprocess, "run", fail_exec),
-        ):
-            with self.assertRaisesRegex(workstation.Problem, "luxor_exec_failed"):
-                await workstation.verify(2, b"<h1>Test</h1>", lambda *_: None)
-        self.assertEqual(calls, ["create", "exec", "terminate"])
+        self.assertEqual(evidence["status"], "not_executed")
+        self.assertEqual(evidence["reason"], "TINY_LUXOR_ENABLED_not_set")
 
     async def test_real_agents_sdk_responses_transport(self):
         """Use the installed OpenAI runner and a controlled HTTP Responses endpoint."""
