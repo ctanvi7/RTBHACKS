@@ -300,10 +300,21 @@ def _execute_html(raw: bytes, title: str) -> dict:
                             if evidence["status"] == "failed":
                                 evidence["reason"] = "sandbox_tests_failed"
     except Exception as exc:
-        evidence["status"] = "unavailable"
-        evidence["reason"] = type(exc).__name__
-        evidence["cleanup_status"] = "failed" if sandbox else "not_created"
-        _LOG.warning("Luxor sandbox unavailable (%s)", type(exc).__name__)
+        if sandbox:
+            try:
+                sandbox.close_if_open()
+            except Exception:
+                evidence["cleanup_status"] = "failed"
+            else:
+                evidence["cleanup_status"] = "terminated"
+        else:
+            evidence["cleanup_status"] = "not_created"
+        if evidence["status"] not in ("passed", "failed", "timed_out"):
+            evidence["status"] = "unavailable"
+            evidence["reason"] = type(exc).__name__
+        else:
+            evidence["cleanup_error"] = type(exc).__name__
+        _LOG.warning("Luxor sandbox operation failed (%s)", type(exc).__name__)
     else:
         evidence["cleanup_status"] = "terminated"
     return evidence
