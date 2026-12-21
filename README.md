@@ -37,7 +37,7 @@ On Windows use .venv\Scripts\activate in Command Prompt. Open http://127.0.0.1:8
 
 For optional Gemini planning, role guidance and review, set GEMINI_API_KEY and GEMINI_MODEL on the server before starting it (use an active model ID from AI Studio). Alternatively configure OPENAI_API_KEY and OPENAI_MODEL. Gemini takes precedence when both Gemini variables are set. Select AI provider in the execution mode. The legacy wire value is openai. Run python -m backend.doctor --probe gemini --allow-cost to test structured inference. Planning and execution can incur charges. TINY_AGENT_SEED optionally maintains stable local identities. Keep all secrets outside the frontend and git.
 
-The anonymous owner cookie and SQLite database are for trusted loopback use. Do not expose the API publicly. The hosted static demo cannot run Python.
+The anonymous owner cookie and SQLite database are for trusted loopback use. Do not expose the API publicly. The hosted static demo cannot run Python. Optional Luxor Sandbox execution uses the official SDK when TINY_LUXOR_ENABLED=1 and a host-only LUXOR_API_KEY is configured; otherwise the mission records not_executed or unavailable rather than claiming a sandbox pass.
 
 See [architecture](ARCHITECTURE.md), [verification](IMPLEMENTATION_STATUS.md) and [asset credits](ASSET_CREDITS.md).
 
