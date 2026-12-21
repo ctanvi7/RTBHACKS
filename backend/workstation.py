@@ -58,16 +58,46 @@ async def verify(role, raw, emit, page=None):
             env[key] = os.environ[key]
 
     async def call(*args, timeout=90):
-        result = await asyncio.to_thread(
-            subprocess.run,
-            [cli, "sandbox", *args],
-            capture_output=True,
-            timeout=timeout,
-            env=env,
+        operation = args[0]
+        started = time()
+        try:
+            result = await asyncio.to_thread(
+                subprocess.run,
+                [cli, "sandbox", *args],
+                capture_output=True,
+                timeout=timeout,
+                env=env,
+            )
+        except subprocess.TimeoutExpired as exc:
+            emit(
+                "workstation",
+                dict(
+                    session=session_id,
+                    operation=operation,
+                    status="timeout",
+                    timeout_seconds=timeout,
+                    stdout=(exc.stdout or b"").decode(errors="replace")[-2000:],
+                    stderr=(exc.stderr or b"").decode(errors="replace")[-2000:],
+                ),
+            )
+            raise Problem("luxor_" + operation + "_timeout") from None
+        stdout = result.stdout.decode(errors="replace")
+        stderr = result.stderr.decode(errors="replace")
+        emit(
+            "workstation",
+            dict(
+                session=session_id,
+                operation=operation,
+                status="passed" if result.returncode == 0 else "failed",
+                exit_code=result.returncode,
+                duration_seconds=round(time() - started, 3),
+                stdout=stdout[-2000:],
+                stderr=stderr[-2000:],
+            ),
         )
         if result.returncode:
-            raise Problem("luxor_" + args[0] + "_failed")
-        return result.stdout.decode().strip()
+            raise Problem("luxor_" + operation + "_failed")
+        return stdout.strip()
 
     primary_error = None
     try:
@@ -103,6 +133,7 @@ async def verify(role, raw, emit, page=None):
         output = await call(
             "exec", "--session", session_id, "--timeout", "30s", "-c", command
         )
+        html_to_check = None
         if role == 2:
             # Ship the generated standalone HTML as a static build inside the VM.
             build = await call(
@@ -115,14 +146,17 @@ async def verify(role, raw, emit, page=None):
                 "mkdir -p /tmp/dist && cp /tmp/index.html /tmp/dist/index.html && wc -c /tmp/dist/index.html",
             )
             emit(
-                "workstation", dict(session=session_id, operation="build", stdout=build[:400])
+                "workstation", dict(session=session_id, operation="build_summary", stdout=build[:400])
             )
+            html_to_check = raw
         elif page is not None:
             if len(page) > 64000:
                 raise Problem("workstation_file_limit")
-            # Test the real generated webpage inside the isolated guest without
-            # downloading browser binaries or requiring outbound internet access.
-            # This is HTTP + markup verification, not a browser-rendering claim.
+            html_to_check = page
+
+        if html_to_check is not None:
+            # Test the delivered HTML over HTTP inside the isolated guest.
+            # This verifies HTTP serving and document structure, not browser rendering.
             smoke_script = """import functools
 import http.server
 import pathlib
@@ -160,7 +194,7 @@ with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
 """
             script = (
                 "cd /tmp && echo "
-                + base64.b64encode(page).decode()
+                + base64.b64encode(html_to_check).decode()
                 + " | base64 -d > index.html && python3 -c "
                 + shlex.quote(smoke_script)
             )
@@ -178,7 +212,7 @@ with http.server.ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
                 raise Problem("luxor_http_check")
             emit(
                 "workstation",
-                dict(session=session_id, operation="http_check", stdout=logs[-500:]),
+                dict(session=session_id, operation="http_check_summary", stdout=logs[-500:]),
             )
         with TemporaryDirectory() as directory:
             target = Path(directory) / filename
